@@ -1,0 +1,83 @@
+# base
+base
+linux
+linux-headers
+linux-firmware
+limine
+limine-snapper-sync
+btrfs-progs
+dosfstools
+e2fsprogs
+snapper
+networkmanager
+iwd
+bluez
+bluez-utils
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+upower
+power-profiles-daemon
+polkit
+greetd
+xdg-user-dirs
+xdg-utils
+
+# hardware
+mesa
+lib32-mesa
+vulkan-radeon
+lib32-vulkan-radeon
+vulkan-intel
+lib32-vulkan-intel
+vulkan-icd-loader
+lib32-vulkan-icd-loader
+intel-ucode
+amd-ucode
+pciutils
+usbutils
+sof-firmware
+
+# the desktop
+hyprland
+xdg-desktop-portal
+xdg-desktop-portal-hyprland
+xorg-xwayland
+wl-clipboard
+tau
+tauos-base
+tauos-desktop
+zen-browser-bin
+zed
+
+# rust tools
+uutils-coreutils
+sudo-rs
+fish
+starship
+ripgrep
+fd
+bat
+eza
+zoxide
+helix
+alacritty
+
+# gaming
+tauos-gaming
+steam
+gamescope
+mangohud
+lib32-mangohud
+
+# fonts
+ttf-rubik-vf
+ttf-material-symbols-variable
+ttf-jetbrains-mono
+noto-fonts
+noto-fonts-emoji
+
+# the live system only
+archinstall
+tauos-install

@@ -1,0 +1,11 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=tauos-base
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TauOS: the session, the shell and the command"
+arch=('any')
+url="https://github.com/vxnsin/tauos"
+license=('custom')
+depends=('tau' 'hyprland' 'greetd' 'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'pipewire' 'pipewire-pulse' 'wireplumber' 'networkmanager' 'bluez' 'upower' 'power-profiles-daemon' 'polkit')
+
+package() { :; }

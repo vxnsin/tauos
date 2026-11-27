@@ -1,0 +1,11 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=tauos-desktop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TauOS: the apps, the fonts and the Rust tools"
+arch=('any')
+url="https://github.com/vxnsin/tauos"
+license=('custom')
+depends=('tau' 'zen-browser-bin' 'zed' 'uutils-coreutils' 'sudo-rs' 'fish' 'starship' 'ripgrep' 'fd' 'bat' 'eza' 'zoxide' 'helix' 'noto-fonts' 'noto-fonts-emoji')
+
+package() { :; }
