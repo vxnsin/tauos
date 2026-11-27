@@ -15,5 +15,5 @@ mod wire;
 
 pub use client::Client;
 pub use messages::{CanvasCall, DaemonCall, DaemonEvent, Layout, Part, ShellCall, ShellEvent};
-pub use server::{Connection, listen};
+pub use server::{Connection, Sender, listen};
 pub use wire::{Call, Endpoint, Error, Frame};

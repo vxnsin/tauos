@@ -2,6 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::marker::PhantomData;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,15 +29,53 @@ pub fn listen(socket: &Path) -> Result<UnixListener, Error> {
 /// One client, seen from the listening side. `C` is what it may call, `E` what it is told.
 pub struct Connection<C, E> {
     reader: BufReader<UnixStream>,
-    types: PhantomData<(C, E)>,
+    sender: Sender<E>,
+    calls: PhantomData<C>,
+}
+
+/// The sending half of a connection. It can be cloned and handed to other threads, which
+/// is how an event reaches every client: each line goes out whole, never mixed with another.
+pub struct Sender<E> {
+    stream: Arc<Mutex<UnixStream>>,
+    events: PhantomData<E>,
+}
+
+impl<E> Clone for Sender<E> {
+    fn clone(&self) -> Sender<E> {
+        Sender {
+            stream: Arc::clone(&self.stream),
+            events: PhantomData,
+        }
+    }
+}
+
+impl<E: Serialize> Sender<E> {
+    pub fn event(&self, event: E) -> Result<(), Error> {
+        self.send(&Frame::<(), E>::Event { event })
+    }
+
+    fn send<R: Serialize>(&self, frame: &Frame<R, E>) -> Result<(), Error> {
+        let line = encode(frame)?;
+        // a thread that panicked while sending leaves nothing half-written worth protecting
+        let mut stream = self
+            .stream
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Ok(stream.write_all(line.as_bytes())?)
+    }
 }
 
 impl<C: for<'de> Deserialize<'de>, E: Serialize> Connection<C, E> {
-    pub fn new(stream: UnixStream) -> Connection<C, E> {
-        Connection {
+    pub fn new(stream: UnixStream) -> Result<Connection<C, E>, Error> {
+        let writer = stream.try_clone()?;
+        Ok(Connection {
             reader: BufReader::new(stream),
-            types: PhantomData,
-        }
+            sender: Sender {
+                stream: Arc::new(Mutex::new(writer)),
+                events: PhantomData,
+            },
+            calls: PhantomData,
+        })
     }
 
     /// The next call, or `None` when the client is gone.
@@ -53,15 +92,16 @@ impl<C: for<'de> Deserialize<'de>, E: Serialize> Connection<C, E> {
             Ok(ok) => Frame::Ok { id, ok },
             Err(err) => Frame::Err { id, err },
         };
-        self.send(&frame)
+        self.sender.send(&frame)
     }
 
     pub fn event(&mut self, event: E) -> Result<(), Error> {
-        self.send(&Frame::<(), E>::Event { event })
+        self.sender.event(event)
     }
 
-    fn send<R: Serialize>(&mut self, frame: &Frame<R, E>) -> Result<(), Error> {
-        Ok(self.reader.get_mut().write_all(encode(frame)?.as_bytes())?)
+    /// A handle other threads can send this client events through.
+    pub fn sender(&self) -> Sender<E> {
+        self.sender.clone()
     }
 }
 
@@ -79,7 +119,7 @@ mod tests {
     // A daemon that knows one thing, the layout, and tells everyone when it changes
     fn serve_one(listener: UnixListener) {
         let (stream, _) = listener.accept().unwrap();
-        let mut connection: Connection<DaemonCall, DaemonEvent> = Connection::new(stream);
+        let mut connection: Connection<DaemonCall, DaemonEvent> = Connection::new(stream).unwrap();
         let mut layout = Layout::Tile;
         while let Some(Call { id, call }) = connection.next_call().unwrap() {
             match call {

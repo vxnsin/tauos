@@ -283,6 +283,13 @@ dependencies = [
 [[package]]
 name = "tau-daemon"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tau-config",
+ "tau-hypr",
+ "tau-ipc",
+ "tau-theme",
+]
 
 [[package]]
 name = "tau-files"
