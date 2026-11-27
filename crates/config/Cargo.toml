@@ -1,0 +1,10 @@
+[package]
+name = "tau-config"
+version.workspace = true
+edition.workspace = true
+description = "Settings and where files live"
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+toml_edit.workspace = true

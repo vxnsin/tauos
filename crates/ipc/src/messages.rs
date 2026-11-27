@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub use tau_config::Layout;
 
 /// The parts of the shell that open and close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -38,35 +39,6 @@ impl Part {
 
     pub fn from_name(name: &str) -> Option<Part> {
         Part::ALL.into_iter().find(|part| part.name() == name)
-    }
-}
-
-/// How windows are arranged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Layout {
-    /// Hyprland's tiling with workspaces.
-    #[default]
-    Tile,
-    /// Every window floats on one endless plane.
-    Canvas,
-    /// Floating windows, a taskbar and a start menu.
-    Desk,
-}
-
-impl Layout {
-    pub const ALL: [Layout; 3] = [Layout::Tile, Layout::Canvas, Layout::Desk];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Layout::Tile => "tile",
-            Layout::Canvas => "canvas",
-            Layout::Desk => "desk",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Layout> {
-        Layout::ALL.into_iter().find(|layout| layout.name() == name)
     }
 }
 

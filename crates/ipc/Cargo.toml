@@ -5,5 +5,6 @@ edition.workspace = true
 description = "Messages between the daemon, the shell and the apps"
 
 [dependencies]
+tau-config = { path = "../config" }
 serde.workspace = true
 serde_json.workspace = true
