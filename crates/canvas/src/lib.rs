@@ -5,14 +5,19 @@
 //! workspace by (-dx, -dy), and its window animation turns that into a glide. A window's
 //! place on the canvas is its place on the screen plus the camera of its workspace.
 //!
-//! This crate is the part that does not talk to Hyprland: where things go.
+//! The engine decides where things go and is tested against a made-up desk; `Hypr` is
+//! the same desk as Hyprland.
 
 mod camera;
+mod engine;
 mod geometry;
+mod hypr;
 mod layout;
 mod snapshot;
 
 pub use camera::Cameras;
+pub use engine::{Desk, Engine, Screen, Win};
 pub use geometry::{Direction, Point, Rect};
+pub use hypr::Hypr;
 pub use layout::{GAP, Window, into_view, nearest, place_new, tidy};
 pub use snapshot::{Snapshot, SnapshotMonitor, SnapshotWindow};
