@@ -1,0 +1,7 @@
+[package]
+name = "tau-shell"
+version.workspace = true
+edition.workspace = true
+description = "The shell: bar, launcher, panels, lockscreen"
+
+[dependencies]

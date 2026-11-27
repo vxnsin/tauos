@@ -1,0 +1,7 @@
+[package]
+name = "tau-greeter"
+version.workspace = true
+edition.workspace = true
+description = "The login screen"
+
+[dependencies]

@@ -1,0 +1,7 @@
+[package]
+name = "tau-ui"
+version.workspace = true
+edition.workspace = true
+description = "The UI toolkit: widgets, motion, layer-shell windows"
+
+[dependencies]

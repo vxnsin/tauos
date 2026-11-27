@@ -1,0 +1,3 @@
+// Settings
+
+fn main() {}

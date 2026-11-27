@@ -1,0 +1,7 @@
+[package]
+name = "tau-bridge-goxlr"
+version.workspace = true
+edition.workspace = true
+description = "GoXLR in the shell"
+
+[dependencies]

@@ -1,0 +1,7 @@
+[package]
+name = "tau-theme"
+version.workspace = true
+edition.workspace = true
+description = "Themes and colors"
+
+[dependencies]

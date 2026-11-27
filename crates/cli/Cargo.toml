@@ -1,0 +1,11 @@
+[package]
+name = "tau-cli"
+version.workspace = true
+edition.workspace = true
+description = "The tau command"
+
+[[bin]]
+name = "tau"
+path = "src/main.rs"
+
+[dependencies]

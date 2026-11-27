@@ -1,0 +1,7 @@
+[package]
+name = "tau-session"
+version.workspace = true
+edition.workspace = true
+description = "Starts and watches the session"
+
+[dependencies]

@@ -1,0 +1,7 @@
+[package]
+name = "tau-ipc"
+version.workspace = true
+edition.workspace = true
+description = "Messages between the daemon, the shell and the apps"
+
+[dependencies]

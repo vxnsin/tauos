@@ -1,0 +1,7 @@
+[package]
+name = "tau-canvas"
+version.workspace = true
+edition.workspace = true
+description = "The infinite canvas"
+
+[dependencies]

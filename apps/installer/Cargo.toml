@@ -1,0 +1,7 @@
+[package]
+name = "tauos-install"
+version.workspace = true
+edition.workspace = true
+description = "The installer"
+
+[dependencies]

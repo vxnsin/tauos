@@ -1,0 +1,7 @@
+[package]
+name = "tau-wallpapers"
+version.workspace = true
+edition.workspace = true
+description = "Wallpapers"
+
+[dependencies]

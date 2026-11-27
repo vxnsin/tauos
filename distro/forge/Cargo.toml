@@ -1,0 +1,7 @@
+[package]
+name = "tauos-forge"
+version.workspace = true
+edition.workspace = true
+description = "Builds the packages and the ISO"
+
+[dependencies]

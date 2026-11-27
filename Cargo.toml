@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "bridges/*", "distro/forge"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+# One binary each and nothing dynamic of our own, so a release build is small and
+# the shell starts fast on a cold cache
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

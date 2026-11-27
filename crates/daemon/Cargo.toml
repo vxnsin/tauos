@@ -1,0 +1,11 @@
+[package]
+name = "tau-daemon"
+version.workspace = true
+edition.workspace = true
+description = "The daemon: notifications, sound, network, power, game mode"
+
+[[bin]]
+name = "taud"
+path = "src/main.rs"
+
+[dependencies]

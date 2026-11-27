@@ -1,0 +1,7 @@
+[package]
+name = "tau-settings"
+version.workspace = true
+edition.workspace = true
+description = "Settings"
+
+[dependencies]
