@@ -1,7 +1,9 @@
 use std::io::Write;
 
 use tau_config::{Layout, Paths, Settings};
-use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint, Error as IpcError, Part, ShellCall, ShellEvent};
+use tau_ipc::{
+    CanvasCall, Client, DaemonCall, DaemonEvent, Endpoint, Error as IpcError, Part, ShellCall, ShellEvent,
+};
 use tau_theme::Theme;
 
 type Result = std::result::Result<(), String>;
@@ -80,6 +82,30 @@ pub fn shell(verb: &str, part: Option<&str>) -> Result {
         _ => ShellCall::Reload,
     };
     tell_shell(call, false)
+}
+
+pub fn canvas(call: CanvasCall) -> Result {
+    let mut client = Client::<CanvasCall, ()>::connect(Endpoint::Canvas).map_err(|err| match err {
+        IpcError::NotRunning(_) => {
+            "the canvas is not running, switch to it with: tau layout canvas".to_string()
+        }
+        other => text(other),
+    })?;
+    client.call::<()>(call).map_err(text)
+}
+
+pub fn game_mode(state: Option<&str>, out: &mut impl Write) -> Result {
+    let mut client = Client::<DaemonCall, DaemonEvent>::connect(Endpoint::Daemon).map_err(text)?;
+    let call = match state {
+        None => {
+            let on: bool = client.call(DaemonCall::GameMode).map_err(text)?;
+            return writeln!(out, "{}", if on { "on" } else { "off" }).map_err(text);
+        }
+        Some("on") => DaemonCall::SetGameMode(true),
+        Some("off") => DaemonCall::SetGameMode(false),
+        Some(other) => return Err(format!("game mode is on or off, not \"{other}\"")),
+    };
+    client.call::<()>(call).map_err(text)
 }
 
 // A setting is written to the file either way; the running desktop is only told when it runs.

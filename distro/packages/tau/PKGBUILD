@@ -50,7 +50,7 @@ package_tau-desktop() {
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
   install -d "$pkgdir/usr/share/tau"
-  cp -r themes templates "$pkgdir/usr/share/tau/"
+  cp -r themes templates hypr "$pkgdir/usr/share/tau/"
 }
 
 package_tauos-install() {

@@ -26,6 +26,40 @@ enum Command {
         #[command(subcommand)]
         action: ShellAction,
     },
+    /// Move over the canvas (needs the canvas layout)
+    Canvas {
+        #[command(subcommand)]
+        action: CanvasAction,
+    },
+    /// Show game mode, or switch it on or off by hand
+    GameMode { state: Option<String> },
+}
+
+#[derive(Subcommand)]
+enum CanvasAction {
+    /// Move the view by that many pixels
+    Pan {
+        #[arg(allow_negative_numbers = true)]
+        dx: f64,
+        #[arg(allow_negative_numbers = true)]
+        dy: f64,
+        /// The monitor whose canvas is meant, without it the focused one
+        #[arg(long)]
+        monitor: Option<String>,
+    },
+    /// Put a point of the canvas in the middle of the screen
+    LookAt {
+        #[arg(allow_negative_numbers = true)]
+        x: f64,
+        #[arg(allow_negative_numbers = true)]
+        y: f64,
+    },
+    /// Focus a window and bring it to the middle
+    Select { address: String },
+    /// Back to where the canvas started
+    Home,
+    /// Every window into a grid around the middle
+    Tidy,
 }
 
 #[derive(Subcommand)]
@@ -68,6 +102,14 @@ fn main() {
         } => commands::theme_set(&paths, &id, &mut out),
         Command::Layout { name: None } => commands::layout_show(&paths, &mut out),
         Command::Layout { name: Some(name) } => commands::layout_set(&paths, &name, &mut out),
+        Command::Canvas { action } => commands::canvas(match action {
+            CanvasAction::Pan { dx, dy, monitor } => tau_ipc::CanvasCall::Pan { dx, dy, monitor },
+            CanvasAction::LookAt { x, y } => tau_ipc::CanvasCall::LookAt { x, y, monitor: None },
+            CanvasAction::Select { address } => tau_ipc::CanvasCall::Select { address },
+            CanvasAction::Home => tau_ipc::CanvasCall::Home,
+            CanvasAction::Tidy => tau_ipc::CanvasCall::Tidy,
+        }),
+        Command::GameMode { state } => commands::game_mode(state.as_deref(), &mut out),
         Command::Shell { action } => {
             let (verb, part) = match &action {
                 ShellAction::Toggle { part } => ("toggle", Some(part.as_str())),

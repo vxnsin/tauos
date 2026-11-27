@@ -11,7 +11,7 @@ skip = ["tauos-forge"]
 [package.tau-desktop]
 description = "The TauOS desktop: shell, daemon, login screen and the tau command"
 bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
-share = ["themes", "templates"]
+share = ["themes", "templates", "hypr"]
 depends = [
     "hyprland", "greetd", "pipewire", "wireplumber", "networkmanager", "bluez", "upower",
     "power-profiles-daemon", "ttf-rubik-vf", "ttf-material-symbols-variable", "ttf-jetbrains-mono",
