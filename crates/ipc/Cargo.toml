@@ -5,3 +5,5 @@ edition.workspace = true
 description = "Messages between the daemon, the shell and the apps"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
