@@ -5,3 +5,5 @@ edition.workspace = true
 description = "Themes and colors"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
