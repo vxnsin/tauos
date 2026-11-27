@@ -5,3 +5,5 @@ edition.workspace = true
 description = "Hyprland: windows, monitors, workspaces, binds"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
