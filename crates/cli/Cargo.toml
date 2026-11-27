@@ -9,3 +9,7 @@ name = "tau"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
+tau-config = { path = "../config" }
+tau-ipc = { path = "../ipc" }
+tau-theme = { path = "../theme" }
