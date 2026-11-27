@@ -21,9 +21,9 @@
 </g>
 <g transform="translate(290 75)" fill="none" stroke="#1d1b20" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
 <path class="l" style="animation-delay:0.70s" d="M15 15H115M65 15V135"/>
-<path class="l" style="animation-delay:0.78s" transform="translate(132 0)" d="M92.5 97.5A37.5 37.5 0 1 1 55 60A37.5 37.5 0 0 1 92.5 97.5M110 60V135"/>
-<path class="l" style="animation-delay:0.86s" transform="translate(279 0)" d="M15 60V97.5A37.5 37.5 0 0 0 90 97.5V60M90 60V135"/>
-<path class="l" style="animation-delay:0.94s" transform="translate(414 0)" d="M135 75A60 60 0 1 1 75 15A60 60 0 0 1 135 75Z"/>
-<path class="l" style="animation-delay:1.02s" transform="translate(580 0)" d="M100 32C88 10 22 10 22 45C22 80 98 70 98 110C98 142 30 142 18 118"/>
+<g transform="translate(132 0)"><path class="l" style="animation-delay:0.78s" d="M92.5 97.5A37.5 37.5 0 1 1 55 60A37.5 37.5 0 0 1 92.5 97.5M110 60V135"/></g>
+<g transform="translate(279 0)"><path class="l" style="animation-delay:0.86s" d="M15 60V97.5A37.5 37.5 0 0 0 90 97.5V60M90 60V135"/></g>
+<g transform="translate(414 0)"><path class="l" style="animation-delay:0.94s" d="M135 75A60 60 0 1 1 75 15A60 60 0 0 1 135 75Z"/></g>
+<g transform="translate(580 0)"><path class="l" style="animation-delay:1.02s" d="M100 32C88 10 22 10 22 45C22 80 98 70 98 110C98 142 30 142 18 118"/></g>
 </g>
 </svg>
