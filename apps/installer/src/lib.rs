@@ -1,0 +1,15 @@
+//! The installer's core: answers become a checked plan, a plan becomes steps, and a step is
+//! a list of commands and files. Nothing here touches a disk; `run` does, and only with a
+//! plan that passed every check.
+
+mod answers;
+mod disk;
+mod packages;
+mod plan;
+pub mod run;
+mod steps;
+
+pub use answers::{Answers, Filesystem, Gpu};
+pub use disk::partition;
+pub use plan::{Disk, Firmware, Plan, Problem, System};
+pub use steps::{Action, Command, Step, steps};

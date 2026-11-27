@@ -1,0 +1,66 @@
+use serde::{Deserialize, Serialize};
+
+/// What the person installing chose. Read from a TOML file or filled in by a front end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Answers {
+    /// The whole disk to install on, like `/dev/nvme0n1`. Everything on it is erased.
+    pub disk: String,
+    pub filesystem: Filesystem,
+    /// Encrypts the root partition with this passphrase.
+    pub encryption: Option<String>,
+    pub hostname: String,
+    pub user: String,
+    pub password: String,
+    /// Like `en_US.UTF-8`.
+    pub locale: String,
+    /// A console keymap, like `us` or `de-latin1`.
+    pub keymap: String,
+    /// Like `Europe/Berlin`.
+    pub timezone: String,
+    /// Without one the installer looks at the hardware.
+    pub gpu: Option<Gpu>,
+    pub kernel: String,
+    pub layout: String,
+    pub theme: String,
+    pub games: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Filesystem {
+    #[default]
+    Btrfs,
+    Ext4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Gpu {
+    Amd,
+    Intel,
+    Nvidia,
+    /// A virtual machine, or nothing that needs a driver of its own.
+    Generic,
+}
+
+impl Default for Answers {
+    fn default() -> Answers {
+        Answers {
+            disk: String::new(),
+            filesystem: Filesystem::Btrfs,
+            encryption: None,
+            hostname: "tauos".to_string(),
+            user: String::new(),
+            password: String::new(),
+            locale: "en_US.UTF-8".to_string(),
+            keymap: "us".to_string(),
+            timezone: "UTC".to_string(),
+            gpu: None,
+            kernel: "linux".to_string(),
+            layout: "tile".to_string(),
+            theme: "nebula".to_string(),
+            games: true,
+        }
+    }
+}

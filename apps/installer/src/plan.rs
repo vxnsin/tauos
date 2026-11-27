@@ -1,0 +1,519 @@
+use std::fmt;
+use std::path::Path;
+
+use crate::{Answers, Filesystem, Gpu, partition};
+
+const GIB: u64 = 1024 * 1024 * 1024;
+/// Smaller than this and a desktop with a few snapshots does not fit.
+const MIN_DISK: u64 = 20 * GIB;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Firmware {
+    Uefi,
+    Bios,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Disk {
+    pub path: String,
+    pub bytes: u64,
+    pub model: String,
+}
+
+/// The machine being installed on, as far as the plan depends on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct System {
+    pub firmware: Firmware,
+    pub disks: Vec<Disk>,
+    pub gpu: Gpu,
+}
+
+impl System {
+    pub fn detect() -> System {
+        System::detect_in(Path::new("/"))
+    }
+
+    /// Reads `<root>/sys`. Split out so a made-up tree can stand in for a machine.
+    pub fn detect_in(root: &Path) -> System {
+        let sys = root.join("sys");
+        let firmware = if sys.join("firmware/efi").is_dir() {
+            Firmware::Uefi
+        } else {
+            Firmware::Bios
+        };
+
+        let read = |path: std::path::PathBuf| {
+            std::fs::read_to_string(path)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        let names = |dir: std::path::PathBuf| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+
+        // Whole disks only: no loop devices, ram disks, optical drives or device-mapper nodes
+        let skip = ["loop", "ram", "zram", "sr", "dm-", "fd", "md"];
+        let disks = names(sys.join("block"))
+            .into_iter()
+            .filter(|name| !skip.iter().any(|prefix| name.starts_with(prefix)))
+            .filter_map(|name| {
+                let sectors: u64 = read(sys.join("block").join(&name).join("size")).parse().ok()?;
+                (sectors > 0).then(|| Disk {
+                    path: format!("/dev/{name}"),
+                    bytes: sectors * 512,
+                    model: read(sys.join("block").join(&name).join("device/model")),
+                })
+            })
+            .collect();
+
+        // PCI class 0x03 is a display controller
+        let pci = sys.join("bus/pci/devices");
+        let vendors: Vec<u16> = names(pci.clone())
+            .into_iter()
+            .filter(|device| read(pci.join(device).join("class")).starts_with("0x03"))
+            .filter_map(|device| {
+                u16::from_str_radix(read(pci.join(device).join("vendor")).trim_start_matches("0x"), 16).ok()
+            })
+            .collect();
+
+        System {
+            firmware,
+            disks,
+            gpu: gpu_of(&vendors),
+        }
+    }
+}
+
+/// With two GPUs the one that needs its own driver decides: a laptop with Intel and NVIDIA
+/// needs the NVIDIA packages, the Intel ones come with Mesa anyway.
+fn gpu_of(vendors: &[u16]) -> Gpu {
+    if vendors.contains(&0x10de) {
+        Gpu::Nvidia
+    } else if vendors.contains(&0x1002) {
+        Gpu::Amd
+    } else if vendors.contains(&0x8086) {
+        Gpu::Intel
+    } else {
+        Gpu::Generic
+    }
+}
+
+/// Something in the answers that an install cannot go ahead with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    NoDisk,
+    UnknownDisk { disk: String, there: Vec<String> },
+    DiskTooSmall { disk: String, gib: u64 },
+    Hostname,
+    User,
+    Password,
+    Passphrase,
+    Locale,
+    Keymap,
+    Timezone,
+    Kernel,
+    Layout,
+    Theme,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Problem::NoDisk => write!(f, "no disk chosen"),
+            Problem::UnknownDisk { disk, there } if there.is_empty() => {
+                write!(f, "{disk} is not a disk here")
+            }
+            Problem::UnknownDisk { disk, there } => {
+                write!(f, "{disk} is not a disk here, there is {}", there.join(", "))
+            }
+            Problem::DiskTooSmall { disk, gib } => write!(f, "{disk} has {gib} GiB, TauOS needs 20"),
+            Problem::Hostname => write!(f, "hostname: letters, digits and - only, up to 63"),
+            Problem::User => write!(
+                f,
+                "user: starts with a letter, then lowercase letters, digits, - and _, not root"
+            ),
+            Problem::Password => write!(f, "the password is empty"),
+            Problem::Passphrase => write!(f, "the encryption passphrase is empty"),
+            Problem::Locale => write!(f, "locale: like en_US.UTF-8"),
+            Problem::Keymap => write!(f, "keymap: like us or de-latin1"),
+            Problem::Timezone => write!(f, "timezone: like Europe/Berlin"),
+            Problem::Kernel => write!(f, "kernel: a package name starting with linux"),
+            Problem::Layout => write!(f, "layout: tile, canvas or desk"),
+            Problem::Theme => write!(f, "theme: a theme id like nebula"),
+        }
+    }
+}
+
+/// Answers that passed every check, with everything worked out that the steps need.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub firmware: Firmware,
+    pub disk: Disk,
+    /// The FAT partition mounted at /boot.
+    pub boot: String,
+    /// The root partition itself, encrypted or not.
+    pub root: String,
+    /// What the root file system is made on: the partition, or the opened LUKS device.
+    pub root_device: String,
+    /// The partition UUID the installer gives the root partition, so the boot entry can
+    /// name it before the partition exists.
+    pub root_uuid: String,
+    pub filesystem: Filesystem,
+    pub encryption: Option<String>,
+    pub hostname: String,
+    pub user: String,
+    pub password: String,
+    pub locale: String,
+    pub keymap: String,
+    pub timezone: String,
+    pub gpu: Gpu,
+    pub kernel: String,
+    pub layout: String,
+    pub theme: String,
+    pub games: bool,
+}
+
+impl Plan {
+    /// Checks the answers against the machine. Every problem is reported, not only the first.
+    pub fn new(answers: Answers, system: &System, root_uuid: &str) -> Result<Plan, Vec<Problem>> {
+        let mut problems = Vec::new();
+        let word = |s: &str, extra: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || extra.contains(c))
+        };
+
+        let disk = match system.disks.iter().find(|disk| disk.path == answers.disk) {
+            _ if answers.disk.is_empty() => {
+                problems.push(Problem::NoDisk);
+                None
+            }
+            None => {
+                let there = system.disks.iter().map(|disk| disk.path.clone()).collect();
+                problems.push(Problem::UnknownDisk {
+                    disk: answers.disk.clone(),
+                    there,
+                });
+                None
+            }
+            Some(disk) if disk.bytes < MIN_DISK => {
+                problems.push(Problem::DiskTooSmall {
+                    disk: disk.path.clone(),
+                    gib: disk.bytes / GIB,
+                });
+                None
+            }
+            Some(disk) => Some(disk.clone()),
+        };
+
+        let hostname = &answers.hostname;
+        if !word(hostname, "-") || hostname.len() > 63 || hostname.starts_with('-') || hostname.ends_with('-')
+        {
+            problems.push(Problem::Hostname);
+        }
+        let user = &answers.user;
+        if !word(user, "-_")
+            || user.len() > 32
+            || !user.starts_with(|c: char| c.is_ascii_lowercase())
+            || user == "root"
+        {
+            problems.push(Problem::User);
+        }
+        if answers.password.is_empty() {
+            problems.push(Problem::Password);
+        }
+        if answers.encryption.as_deref() == Some("") {
+            problems.push(Problem::Passphrase);
+        }
+
+        // xx_XX.UTF-8, the only kind the installer generates
+        let locale_ok = answers.locale.strip_suffix(".UTF-8").is_some_and(|name| {
+            name.split_once('_').is_some_and(|(language, country)| {
+                (2..=3).contains(&language.len())
+                    && language.chars().all(|c| c.is_ascii_lowercase())
+                    && country.len() == 2
+                    && country.chars().all(|c| c.is_ascii_uppercase())
+            })
+        });
+        if !locale_ok {
+            problems.push(Problem::Locale);
+        }
+        if !word(&answers.keymap, "-_") {
+            problems.push(Problem::Keymap);
+        }
+        // A path under /usr/share/zoneinfo that cannot climb out of it
+        let timezone = &answers.timezone;
+        let timezone_ok = !timezone.is_empty()
+            && timezone
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))
+            && !timezone.starts_with('/')
+            && !timezone.ends_with('/')
+            && !timezone.contains("//");
+        if !timezone_ok {
+            problems.push(Problem::Timezone);
+        }
+        if !word(&answers.kernel, "-") || !answers.kernel.starts_with("linux") {
+            problems.push(Problem::Kernel);
+        }
+        if !["tile", "canvas", "desk"].contains(&answers.layout.as_str()) {
+            problems.push(Problem::Layout);
+        }
+        if !word(&answers.theme, "-") {
+            problems.push(Problem::Theme);
+        }
+
+        let Some(disk) = disk.filter(|_| problems.is_empty()) else {
+            return Err(problems);
+        };
+        let root = partition(&disk.path, 2);
+        Ok(Plan {
+            firmware: system.firmware,
+            boot: partition(&disk.path, 1),
+            root_device: if answers.encryption.is_some() {
+                "/dev/mapper/root".to_string()
+            } else {
+                root.clone()
+            },
+            root,
+            root_uuid: root_uuid.to_string(),
+            disk,
+            filesystem: answers.filesystem,
+            encryption: answers.encryption,
+            hostname: answers.hostname,
+            user: answers.user,
+            password: answers.password,
+            locale: answers.locale,
+            keymap: answers.keymap,
+            timezone: answers.timezone,
+            gpu: answers.gpu.unwrap_or(system.gpu),
+            kernel: answers.kernel,
+            layout: answers.layout,
+            theme: answers.theme,
+            games: answers.games,
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub const UUID: &str = "6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44";
+
+    pub fn system() -> System {
+        System {
+            firmware: Firmware::Uefi,
+            disks: vec![
+                Disk {
+                    path: "/dev/nvme0n1".into(),
+                    bytes: 1000 * GIB,
+                    model: "Samsung SSD 990".into(),
+                },
+                Disk {
+                    path: "/dev/sda".into(),
+                    bytes: 8 * GIB,
+                    model: "USB stick".into(),
+                },
+            ],
+            gpu: Gpu::Amd,
+        }
+    }
+
+    pub fn answers() -> Answers {
+        Answers {
+            disk: "/dev/nvme0n1".into(),
+            user: "luis".into(),
+            password: "secret".into(),
+            timezone: "Europe/Berlin".into(),
+            ..Answers::default()
+        }
+    }
+
+    #[test]
+    fn good_answers_make_a_plan() {
+        let plan = Plan::new(answers(), &system(), UUID).unwrap();
+        assert_eq!(plan.boot, "/dev/nvme0n1p1");
+        assert_eq!(plan.root, "/dev/nvme0n1p2");
+        assert_eq!(plan.root_device, "/dev/nvme0n1p2");
+        assert_eq!(plan.gpu, Gpu::Amd);
+
+        let encrypted = Answers {
+            encryption: Some("pass phrase".into()),
+            gpu: Some(Gpu::Nvidia),
+            ..answers()
+        };
+        let plan = Plan::new(encrypted, &system(), UUID).unwrap();
+        assert_eq!(plan.root_device, "/dev/mapper/root");
+        assert_eq!(plan.gpu, Gpu::Nvidia);
+    }
+
+    #[test]
+    fn every_problem_is_reported_at_once() {
+        let bad = Answers {
+            disk: "/dev/sdz".into(),
+            hostname: "My PC".into(),
+            user: "Root".into(),
+            password: String::new(),
+            encryption: Some(String::new()),
+            locale: "german".into(),
+            keymap: "de latin".into(),
+            timezone: "../../etc/passwd".into(),
+            kernel: "windows".into(),
+            layout: "cube".into(),
+            theme: "Nebula!".into(),
+            ..Answers::default()
+        };
+        let problems = Plan::new(bad, &system(), UUID).unwrap_err();
+        assert_eq!(problems.len(), 11, "{problems:?}");
+        assert_eq!(
+            problems[0].to_string(),
+            "/dev/sdz is not a disk here, there is /dev/nvme0n1, /dev/sda"
+        );
+    }
+
+    #[test]
+    fn disks_are_checked() {
+        let small = Plan::new(
+            Answers {
+                disk: "/dev/sda".into(),
+                ..answers()
+            },
+            &system(),
+            UUID,
+        )
+        .unwrap_err();
+        assert_eq!(
+            small,
+            [Problem::DiskTooSmall {
+                disk: "/dev/sda".into(),
+                gib: 8
+            }]
+        );
+        let none = Plan::new(
+            Answers {
+                disk: String::new(),
+                ..answers()
+            },
+            &system(),
+            UUID,
+        )
+        .unwrap_err();
+        assert_eq!(none, [Problem::NoDisk]);
+    }
+
+    #[test]
+    fn names_at_the_edges() {
+        let ok = |a: Answers| Plan::new(a, &system(), UUID).is_ok();
+        assert!(ok(Answers {
+            hostname: "a".into(),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            hostname: "tau-pc-2".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            hostname: "-tau".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            hostname: "a".repeat(64),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            user: "l_k-2".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            user: "2luis".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            user: "root".into(),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            timezone: "America/Argentina/Buenos_Aires".into(),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            timezone: "Etc/GMT+2".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            timezone: "/etc/passwd".into(),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            locale: "de_DE.UTF-8".into(),
+            ..answers()
+        }));
+        assert!(!ok(Answers {
+            locale: "de_DE".into(),
+            ..answers()
+        }));
+        assert!(ok(Answers {
+            kernel: "linux-tau".into(),
+            ..answers()
+        }));
+    }
+
+    #[test]
+    fn the_gpu_that_needs_a_driver_decides() {
+        assert_eq!(gpu_of(&[0x8086, 0x10de]), Gpu::Nvidia);
+        assert_eq!(gpu_of(&[0x8086, 0x1002]), Gpu::Amd);
+        assert_eq!(gpu_of(&[0x8086]), Gpu::Intel);
+        assert_eq!(gpu_of(&[0x1af4]), Gpu::Generic);
+        assert_eq!(gpu_of(&[]), Gpu::Generic);
+    }
+
+    #[test]
+    fn detects_a_machine_from_sys() {
+        let root = std::env::temp_dir().join(format!("tauos-install-{}-sys", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        std::fs::create_dir_all(root.join("sys/firmware/efi")).unwrap();
+        write("sys/block/nvme0n1/size", "1953525168\n");
+        write("sys/block/nvme0n1/device/model", "Samsung SSD 990 PRO 1TB  \n");
+        write("sys/block/loop0/size", "2048\n");
+        write("sys/block/zram0/size", "16777216\n");
+        write("sys/block/sdb/size", "0\n");
+        write("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n");
+        write("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n");
+        write("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n");
+        write("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+        write("sys/bus/pci/devices/0000:00:1f.3/class", "0x040300\n");
+        write("sys/bus/pci/devices/0000:00:1f.3/vendor", "0x1002\n");
+
+        let system = System::detect_in(&root);
+        assert_eq!(system.firmware, Firmware::Uefi);
+        assert_eq!(
+            system.disks,
+            [Disk {
+                path: "/dev/nvme0n1".into(),
+                bytes: 1953525168 * 512,
+                model: "Samsung SSD 990 PRO 1TB".into()
+            }]
+        );
+        // the AMD device is a sound card, not a GPU
+        assert_eq!(system.gpu, Gpu::Nvidia);
+        std::fs::remove_dir_all(&root).unwrap();
+
+        let empty = System::detect_in(&root);
+        assert_eq!(empty.firmware, Firmware::Bios);
+        assert!(empty.disks.is_empty());
+    }
+}

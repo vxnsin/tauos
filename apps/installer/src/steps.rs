@@ -1,0 +1,674 @@
+use std::fmt;
+
+use crate::packages::packages;
+use crate::{Filesystem, Firmware, Gpu, Plan};
+
+/// Where the new system is put together.
+const TARGET: &str = "/mnt";
+
+/// btrfs subvolumes and where they are mounted. Logs, caches and homes are kept out of
+/// the root snapshots.
+const SUBVOLUMES: &[(&str, &str)] = &[
+    ("@", "/"),
+    ("@home", "/home"),
+    ("@root", "/root"),
+    ("@srv", "/srv"),
+    ("@cache", "/var/cache"),
+    ("@tmp", "/var/tmp"),
+    ("@log", "/var/log"),
+];
+const BTRFS_OPTIONS: &str = "compress=zstd:3,noatime";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub program: String,
+    pub args: Vec<String>,
+    /// Fed to the program instead of being put on its command line, where every process
+    /// on the machine could read it.
+    pub stdin: Option<String>,
+}
+
+impl fmt::Display for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.program)?;
+        for arg in &self.args {
+            let plain = !arg.is_empty()
+                && arg
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/-_=.,:+@%".contains(c));
+            if plain {
+                write!(f, " {arg}")?
+            } else {
+                write!(f, " '{}'", arg.replace('\'', "'\\''"))?
+            }
+        }
+        // what goes in on stdin is a password or a passphrase: never shown
+        if self.stdin.is_some() {
+            write!(f, " <<< ***")?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Run(Command),
+    /// Runs the command and writes what it prints to that file.
+    RunInto(Command, String),
+    Write {
+        path: String,
+        content: String,
+        mode: u32,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub title: &'static str,
+    pub actions: Vec<Action>,
+}
+
+fn run<const N: usize>(program: &str, args: [&str; N]) -> Action {
+    Action::Run(Command {
+        program: program.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        stdin: None,
+    })
+}
+
+fn run_with_stdin<const N: usize>(program: &str, args: [&str; N], stdin: String) -> Action {
+    Action::Run(Command {
+        program: program.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+        stdin: Some(stdin),
+    })
+}
+
+fn chroot<const N: usize>(args: [&str; N]) -> Action {
+    let mut all = vec![TARGET.to_string()];
+    all.extend(args.iter().map(|arg| arg.to_string()));
+    Action::Run(Command {
+        program: "arch-chroot".to_string(),
+        args: all,
+        stdin: None,
+    })
+}
+
+fn write(path: &str, content: impl Into<String>) -> Action {
+    Action::Write {
+        path: format!("{TARGET}{path}"),
+        content: content.into(),
+        mode: 0o644,
+    }
+}
+
+/// The kernel command line of the boot entry.
+fn cmdline(plan: &Plan) -> String {
+    let mut parts = Vec::new();
+    if plan.encryption.is_some() {
+        parts.push(format!("cryptdevice=PARTUUID={}:root", plan.root_uuid));
+        parts.push("root=/dev/mapper/root".to_string());
+    } else {
+        parts.push(format!("root=PARTUUID={}", plan.root_uuid));
+    }
+    parts.push("rw".to_string());
+    if plan.filesystem == Filesystem::Btrfs {
+        parts.push("rootflags=subvol=@".to_string());
+    }
+    if plan.gpu == Gpu::Nvidia {
+        parts.push("nvidia-drm.modeset=1".to_string());
+    }
+    parts.push("quiet".to_string());
+    parts.join(" ")
+}
+
+/// Everything an install does, in order.
+pub fn steps(plan: &Plan) -> Vec<Step> {
+    let disk = plan.disk.path.as_str();
+    let (boot, root, device) = (plan.boot.as_str(), plan.root.as_str(), plan.root_device.as_str());
+    let btrfs = plan.filesystem == Filesystem::Btrfs;
+    let mut steps = Vec::new();
+
+    // Partition 1 is /boot (FAT, so the bootloader can read the kernel), 2 is the root.
+    // A BIOS machine also gets a small partition 3 the bootloader's second stage lives in.
+    let root_guid = format!("2:{}", plan.root_uuid);
+    let mut partition = vec![run("sgdisk", ["--zap-all", disk])];
+    partition.push(match plan.firmware {
+        Firmware::Uefi => run(
+            "sgdisk",
+            [
+                "-n",
+                "1:0:+2G",
+                "-t",
+                "1:ef00",
+                "-c",
+                "1:tauos-boot",
+                "-n",
+                "2:0:0",
+                "-t",
+                "2:8304",
+                "-c",
+                "2:tauos-root",
+                "-u",
+                &root_guid,
+                disk,
+            ],
+        ),
+        Firmware::Bios => run(
+            "sgdisk",
+            [
+                "-n",
+                "3:0:+1M",
+                "-t",
+                "3:ef02",
+                "-c",
+                "3:tauos-bios",
+                "-n",
+                "1:0:+2G",
+                "-t",
+                "1:8300",
+                "-c",
+                "1:tauos-boot",
+                "-n",
+                "2:0:0",
+                "-t",
+                "2:8304",
+                "-c",
+                "2:tauos-root",
+                "-u",
+                &root_guid,
+                disk,
+            ],
+        ),
+    });
+    partition.push(run("partprobe", [disk]));
+    partition.push(run("udevadm", ["settle"]));
+    steps.push(Step {
+        title: "Partitioning the disk",
+        actions: partition,
+    });
+
+    if let Some(passphrase) = &plan.encryption {
+        steps.push(Step {
+            title: "Encrypting",
+            actions: vec![
+                run_with_stdin(
+                    "cryptsetup",
+                    [
+                        "luksFormat",
+                        "--type",
+                        "luks2",
+                        "--batch-mode",
+                        "--key-file",
+                        "-",
+                        root,
+                    ],
+                    passphrase.clone(),
+                ),
+                run_with_stdin(
+                    "cryptsetup",
+                    ["open", "--key-file", "-", root, "root"],
+                    passphrase.clone(),
+                ),
+            ],
+        });
+    }
+
+    let mut format = vec![run("mkfs.fat", ["-F", "32", "-n", "TAUBOOT", boot])];
+    format.push(if btrfs {
+        run("mkfs.btrfs", ["-f", "-L", "tauos", device])
+    } else {
+        run("mkfs.ext4", ["-F", "-L", "tauos", device])
+    });
+    steps.push(Step {
+        title: "Formatting",
+        actions: format,
+    });
+
+    let mut mount = Vec::new();
+    if btrfs {
+        mount.push(run("mount", [device, TARGET]));
+        for (subvolume, _) in SUBVOLUMES {
+            mount.push(run(
+                "btrfs",
+                ["subvolume", "create", &format!("{TARGET}/{subvolume}")],
+            ));
+        }
+        mount.push(run("umount", [TARGET]));
+        for (subvolume, at) in SUBVOLUMES {
+            let options = format!("subvol={subvolume},{BTRFS_OPTIONS}");
+            let at = format!("{TARGET}{}", at.trim_end_matches('/'));
+            mount.push(run("mount", ["--mkdir", "-o", &options, device, &at]));
+        }
+    } else {
+        mount.push(run("mount", [device, TARGET]));
+    }
+    mount.push(run("mount", ["--mkdir", boot, &format!("{TARGET}/boot")]));
+    steps.push(Step {
+        title: "Mounting",
+        actions: mount,
+    });
+
+    let mut pacstrap = vec!["-K".to_string(), TARGET.to_string()];
+    pacstrap.extend(packages(plan));
+    steps.push(Step {
+        title: "Installing packages",
+        actions: vec![
+            Action::Run(Command {
+                program: "pacstrap".to_string(),
+                args: pacstrap,
+                stdin: None,
+            }),
+            Action::RunInto(
+                Command {
+                    program: "genfstab".to_string(),
+                    args: vec!["-U".to_string(), TARGET.to_string()],
+                    stdin: None,
+                },
+                format!("{TARGET}/etc/fstab"),
+            ),
+        ],
+    });
+
+    // en_US is always generated: programs fall back to it
+    let mut locales = String::from("en_US.UTF-8 UTF-8\n");
+    if plan.locale != "en_US.UTF-8" {
+        locales.push_str(&format!("{} UTF-8\n", plan.locale));
+    }
+    steps.push(Step {
+        title: "Setting up the system",
+        actions: vec![
+            write("/etc/hostname", format!("{}\n", plan.hostname)),
+            write("/etc/locale.gen", locales),
+            write("/etc/locale.conf", format!("LANG={}\n", plan.locale)),
+            write("/etc/vconsole.conf", format!("KEYMAP={}\n", plan.keymap)),
+            write(
+                "/etc/systemd/zram-generator.conf",
+                "[zram0]\nzram-size = min(ram, 8192)\ncompression-algorithm = zstd\n",
+            ),
+            chroot([
+                "ln",
+                "-sf",
+                &format!("/usr/share/zoneinfo/{}", plan.timezone),
+                "/etc/localtime",
+            ]),
+            chroot(["hwclock", "--systohc"]),
+            chroot(["locale-gen"]),
+        ],
+    });
+
+    steps.push(Step {
+        title: "Creating the user",
+        actions: vec![
+            chroot(["useradd", "-m", "-G", "wheel", "-s", "/usr/bin/fish", &plan.user]),
+            Action::Run(Command {
+                program: "arch-chroot".to_string(),
+                args: vec![TARGET.to_string(), "chpasswd".to_string()],
+                stdin: Some(format!("{}:{}\n", plan.user, plan.password)),
+            }),
+            // root has no password: sudo is the way in
+            chroot(["passwd", "-l", "root"]),
+            Action::Write {
+                path: format!("{TARGET}/etc/sudoers.d/wheel"),
+                content: "%wheel ALL=(ALL:ALL) ALL\n".to_string(),
+                mode: 0o440,
+            },
+        ],
+    });
+
+    if plan.encryption.is_some() {
+        steps.push(Step {
+            title: "Building the initramfs",
+            actions: vec![
+                // the stock hooks plus encrypt, which asks for the passphrase at boot
+                write(
+                    "/etc/mkinitcpio.conf.d/tauos.conf",
+                    "HOOKS=(base udev autodetect microcode modconf kms keyboard keymap consolefont block encrypt filesystems fsck)\n",
+                ),
+                chroot(["mkinitcpio", "-P"]),
+            ],
+        });
+    }
+
+    let entry = format!(
+        "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-{kernel}\n    cmdline: {cmdline}\n    module_path: boot():/initramfs-{kernel}.img\n",
+        kernel = plan.kernel,
+        cmdline = cmdline(plan),
+    );
+    let mut bootloader = vec![write("/boot/limine.conf", entry)];
+    match plan.firmware {
+        Firmware::Uefi => {
+            let efi = format!("{TARGET}/usr/share/limine/BOOTX64.EFI");
+            bootloader.push(run(
+                "install",
+                ["-D", &efi, &format!("{TARGET}/boot/EFI/limine/BOOTX64.EFI")],
+            ));
+            // also where firmware looks without being told, for machines that forget their boot entries
+            bootloader.push(run(
+                "install",
+                ["-D", &efi, &format!("{TARGET}/boot/EFI/BOOT/BOOTX64.EFI")],
+            ));
+            bootloader.push(run(
+                "efibootmgr",
+                [
+                    "--create",
+                    "--disk",
+                    disk,
+                    "--part",
+                    "1",
+                    "--label",
+                    "TauOS",
+                    "--loader",
+                    "\\EFI\\limine\\BOOTX64.EFI",
+                    "--unicode",
+                ],
+            ));
+        }
+        Firmware::Bios => {
+            bootloader.push(run(
+                "install",
+                [
+                    "-D",
+                    &format!("{TARGET}/usr/share/limine/limine-bios.sys"),
+                    &format!("{TARGET}/boot/limine/limine-bios.sys"),
+                ],
+            ));
+            bootloader.push(chroot(["limine", "bios-install", disk, "3"]));
+        }
+    }
+    steps.push(Step {
+        title: "Installing the bootloader",
+        actions: bootloader,
+    });
+
+    let mut services = vec!["systemctl", "enable", "NetworkManager", "bluetooth", "greetd"];
+    if btrfs {
+        services.extend(["snapper-timeline.timer", "snapper-cleanup.timer"]);
+    }
+    let mut enable = vec![TARGET.to_string()];
+    enable.extend(services.iter().map(|s| s.to_string()));
+    let home = format!("/home/{}", plan.user);
+    steps.push(Step {
+        title: "Setting up the desktop",
+        actions: vec![
+            Action::Run(Command { program: "arch-chroot".to_string(), args: enable, stdin: None }),
+            // tau-desktop ships the script: it knows how to start a compositor for the greeter
+            write("/etc/greetd/config.toml", "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tau-greeter-session\"\nuser = \"greeter\"\n"),
+            write(
+                &format!("{home}/.config/tau/tau.toml"),
+                format!("theme = \"{}\"\nlayout = \"{}\"\n", plan.theme, plan.layout),
+            ),
+            chroot(["chown", "-R", &format!("{0}:{0}", plan.user), &format!("{home}/.config")]),
+        ],
+    });
+
+    if btrfs {
+        steps.push(Step {
+            title: "Taking the first snapshot",
+            actions: vec![
+                chroot(["snapper", "--no-dbus", "-c", "root", "create-config", "/"]),
+                chroot([
+                    "snapper",
+                    "--no-dbus",
+                    "-c",
+                    "root",
+                    "create",
+                    "-d",
+                    "fresh install",
+                ]),
+            ],
+        });
+    }
+
+    let mut finish = vec![run("umount", ["-R", TARGET])];
+    if plan.encryption.is_some() {
+        finish.push(run("cryptsetup", ["close", "root"]));
+    }
+    steps.push(Step {
+        title: "Finishing",
+        actions: finish,
+    });
+
+    steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::tests::{UUID, answers, system};
+    use crate::{Answers, System};
+
+    fn lines(plan: &Plan) -> Vec<String> {
+        steps(plan)
+            .iter()
+            .flat_map(|step| &step.actions)
+            .map(|action| match action {
+                Action::Run(command) => command.to_string(),
+                Action::RunInto(command, path) => format!("{command} > {path}"),
+                Action::Write { path, mode, .. } => format!("write {path} {mode:o}"),
+            })
+            .collect()
+    }
+
+    fn plan(answers: Answers, system: &System) -> Plan {
+        Plan::new(answers, system, UUID).unwrap()
+    }
+
+    #[test]
+    fn a_default_install_on_uefi() {
+        let plan = plan(answers(), &system());
+        let lines = lines(&plan);
+        let expected = [
+            "sgdisk --zap-all /dev/nvme0n1",
+            "sgdisk -n 1:0:+2G -t 1:ef00 -c 1:tauos-boot -n 2:0:0 -t 2:8304 -c 2:tauos-root -u 2:6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 /dev/nvme0n1",
+            "partprobe /dev/nvme0n1",
+            "udevadm settle",
+            "mkfs.fat -F 32 -n TAUBOOT /dev/nvme0n1p1",
+            "mkfs.btrfs -f -L tauos /dev/nvme0n1p2",
+            "mount /dev/nvme0n1p2 /mnt",
+            "btrfs subvolume create /mnt/@",
+        ];
+        assert_eq!(&lines[..expected.len()], expected);
+        assert!(
+            lines.contains(
+                &"mount --mkdir -o subvol=@,compress=zstd:3,noatime /dev/nvme0n1p2 /mnt".to_string()
+            )
+        );
+        assert!(lines.contains(
+            &"mount --mkdir -o subvol=@log,compress=zstd:3,noatime /dev/nvme0n1p2 /mnt/var/log".to_string()
+        ));
+        assert!(lines.contains(&"genfstab -U /mnt > /mnt/etc/fstab".to_string()));
+        assert!(lines.contains(
+            &"arch-chroot /mnt ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime".to_string()
+        ));
+        assert!(lines.contains(&"write /mnt/etc/sudoers.d/wheel 440".to_string()));
+        assert!(lines.contains(&"efibootmgr --create --disk /dev/nvme0n1 --part 1 --label TauOS --loader '\\EFI\\limine\\BOOTX64.EFI' --unicode".to_string()));
+        assert!(
+            lines.contains(
+                &"arch-chroot /mnt snapper --no-dbus -c root create -d 'fresh install'".to_string()
+            )
+        );
+        assert_eq!(lines.last().unwrap(), "umount -R /mnt");
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("cryptsetup") || line.contains("mkinitcpio"))
+        );
+    }
+
+    #[test]
+    fn nothing_is_mounted_before_it_is_formatted_or_installed_before_it_is_mounted() {
+        for answers in [
+            answers(),
+            Answers {
+                filesystem: Filesystem::Ext4,
+                encryption: Some("x".into()),
+                ..answers()
+            },
+        ] {
+            let lines = lines(&plan(answers, &system()));
+            let at = |needle: &str| {
+                lines
+                    .iter()
+                    .position(|line| line.starts_with(needle))
+                    .expect(needle)
+            };
+            assert!(at("sgdisk --zap-all") < at("mkfs.fat"));
+            assert!(at("mkfs.") < at("mount "));
+            assert!(at("mount --mkdir /dev/nvme0n1p1 /mnt/boot") < at("pacstrap"));
+            assert!(at("pacstrap") < at("genfstab"));
+            assert!(at("genfstab") < at("arch-chroot"));
+            assert!(at("write /mnt/boot/limine.conf") < at("umount -R"));
+        }
+    }
+
+    #[test]
+    fn passwords_never_show() {
+        let secret = Answers {
+            password: "hunter2".into(),
+            encryption: Some("open sesame".into()),
+            ..answers()
+        };
+        let plan = plan(secret, &system());
+        let lines = lines(&plan);
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("hunter2") || line.contains("open sesame"))
+        );
+        assert!(lines.contains(&"arch-chroot /mnt chpasswd <<< ***".to_string()));
+        assert!(
+            lines.contains(
+                &"cryptsetup luksFormat --type luks2 --batch-mode --key-file - /dev/nvme0n1p2 <<< ***"
+                    .to_string()
+            )
+        );
+        // but they do reach the programs
+        let stdin: Vec<String> = steps(&plan)
+            .iter()
+            .flat_map(|step| &step.actions)
+            .filter_map(|action| match action {
+                Action::Run(command) => command.stdin.clone(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stdin, ["open sesame", "open sesame", "luis:hunter2\n"]);
+    }
+
+    #[test]
+    fn encryption_changes_the_device_the_hooks_and_the_boot_entry() {
+        let plan = plan(
+            Answers {
+                encryption: Some("x".into()),
+                ..answers()
+            },
+            &system(),
+        );
+        let lines = lines(&plan);
+        assert!(lines.contains(&"mkfs.btrfs -f -L tauos /dev/mapper/root".to_string()));
+        assert!(lines.contains(&"write /mnt/etc/mkinitcpio.conf.d/tauos.conf 644".to_string()));
+        assert!(lines.contains(&"arch-chroot /mnt mkinitcpio -P".to_string()));
+        assert_eq!(lines.last().unwrap(), "cryptsetup close root");
+        assert_eq!(
+            cmdline(&plan),
+            "cryptdevice=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44:root root=/dev/mapper/root rw rootflags=subvol=@ quiet"
+        );
+    }
+
+    #[test]
+    fn the_boot_entry() {
+        let plan = plan(
+            Answers {
+                kernel: "linux-tau".into(),
+                gpu: Some(Gpu::Nvidia),
+                filesystem: Filesystem::Ext4,
+                ..answers()
+            },
+            &system(),
+        );
+        let entry = steps(&plan)
+            .into_iter()
+            .flat_map(|step| step.actions)
+            .find_map(|action| match action {
+                Action::Write { path, content, .. } if path == "/mnt/boot/limine.conf" => Some(content),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            entry,
+            "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-linux-tau\n    cmdline: root=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 rw nvidia-drm.modeset=1 quiet\n    module_path: boot():/initramfs-linux-tau.img\n"
+        );
+    }
+
+    #[test]
+    fn bios_and_ext4() {
+        let bios = System {
+            firmware: Firmware::Bios,
+            ..system()
+        };
+        let lines = lines(&plan(
+            Answers {
+                disk: "/dev/nvme0n1".into(),
+                filesystem: Filesystem::Ext4,
+                ..answers()
+            },
+            &bios,
+        ));
+        assert!(lines[1].starts_with("sgdisk -n 3:0:+1M -t 3:ef02"));
+        assert!(lines.contains(&"mkfs.ext4 -F -L tauos /dev/nvme0n1p2".to_string()));
+        assert!(lines.contains(&"arch-chroot /mnt limine bios-install /dev/nvme0n1 3".to_string()));
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("btrfs") || line.contains("snapper"))
+        );
+        assert!(!lines.iter().any(|line| line.starts_with("efibootmgr")));
+    }
+
+    #[test]
+    fn packages_follow_the_choices() {
+        let names = |answers: Answers| packages(&plan(answers, &system()));
+        let default = names(answers());
+        for package in [
+            "base",
+            "linux",
+            "btrfs-progs",
+            "snapper",
+            "hyprland",
+            "tau-desktop",
+            "vulkan-radeon",
+            "lib32-vulkan-radeon",
+            "steam",
+        ] {
+            assert!(default.contains(&package.to_string()), "{package}");
+        }
+        assert!(!default.contains(&"cryptsetup".to_string()));
+        let mut sorted = default.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), default.len(), "a package is listed twice");
+
+        let lean = names(Answers {
+            games: false,
+            gpu: Some(Gpu::Nvidia),
+            filesystem: Filesystem::Ext4,
+            encryption: Some("x".into()),
+            kernel: "linux-tau".into(),
+            ..answers()
+        });
+        for package in [
+            "linux-tau",
+            "linux-tau-headers",
+            "nvidia-open-dkms",
+            "e2fsprogs",
+            "cryptsetup",
+        ] {
+            assert!(lean.contains(&package.to_string()), "{package}");
+        }
+        assert!(
+            !lean
+                .iter()
+                .any(|p| p == "steam" || p.starts_with("lib32-") || p == "snapper")
+        );
+    }
+}
