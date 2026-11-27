@@ -1,34 +1,61 @@
 # Maintainer: vxnsin <vxnsin@icloud.com>
-pkgname=tau
+# Written by tauos-forge from distro/packages.toml. Edit that file, not this one.
+
+pkgbase=tau
+pkgname=(tau-apps tau-bridges tau-desktop tauos-install)
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="The TauOS desktop: shell, daemon, apps and themes"
-arch=('x86_64' 'aarch64')
+arch=(x86_64 aarch64)
 url="https://github.com/vxnsin/tauos"
-license=('custom')
-depends=('hyprland' 'greetd' 'pipewire' 'wireplumber' 'networkmanager' 'wl-clipboard'
-         'ttf-rubik-vf' 'ttf-material-symbols-variable' 'ttf-jetbrains-mono')
-makedepends=('cargo')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+license=(LicenseRef-undecided)
+makedepends=(cargo)
+source=("$pkgbase-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=(SKIP)
 
 prepare() {
   cd "tauos-$pkgver"
-  cargo fetch --locked
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
   cd "tauos-$pkgver"
-  cargo build --release --frozen
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release --workspace
 }
 
-package() {
+check() {
   cd "tauos-$pkgver"
-  for bin in tau taud tau-shell tau-canvas tau-session tau-greeter \
-             tau-settings tau-files tau-term tau-media tau-wallpapers tau-keyboard \
-             tau-bridge-discord tau-bridge-steam tau-bridge-spotify tau-bridge-goxlr; do
-    install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
-  done
-  install -d "$pkgdir/usr/share/tau/themes"
-  install -m644 themes/*.json "$pkgdir/usr/share/tau/themes/"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace
+}
+
+package_tau-apps() {
+  pkgdesc="The TauOS apps: settings, files, terminal, media, wallpapers, keyboard"
+  depends=(tau-desktop)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-settings target/release/tau-files target/release/tau-term target/release/tau-media target/release/tau-wallpapers target/release/tau-keyboard
+}
+
+package_tau-bridges() {
+  pkgdesc="Discord, Steam, Spotify and the GoXLR in the TauOS desktop"
+  depends=(tau-desktop)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-discord target/release/tau-bridge-steam target/release/tau-bridge-spotify target/release/tau-bridge-goxlr
+}
+
+package_tau-desktop() {
+  pkgdesc="The TauOS desktop: shell, daemon, login screen and the tau command"
+  depends=(hyprland greetd pipewire wireplumber networkmanager bluez upower power-profiles-daemon ttf-rubik-vf ttf-material-symbols-variable ttf-jetbrains-mono)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
+  install -d "$pkgdir/usr/share/tau"
+  cp -r themes templates "$pkgdir/usr/share/tau/"
+}
+
+package_tauos-install() {
+  pkgdesc="The TauOS installer"
+  depends=(arch-install-scripts gptfdisk dosfstools btrfs-progs e2fsprogs cryptsetup parted)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tauos-install
 }

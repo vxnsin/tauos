@@ -2,10 +2,10 @@
 pkgname=tauos-base
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="TauOS: the session, the shell and the command"
-arch=('any')
+pkgdesc="TauOS: the system under the desktop"
+arch=(any)
 url="https://github.com/vxnsin/tauos"
-license=('custom')
-depends=('tau' 'hyprland' 'greetd' 'xdg-desktop-portal-hyprland' 'xorg-xwayland' 'pipewire' 'pipewire-pulse' 'wireplumber' 'networkmanager' 'bluez' 'upower' 'power-profiles-daemon' 'polkit')
+license=(LicenseRef-undecided)
+depends=(tau-desktop tau-apps limine snapper snap-pac zram-generator fish starship ripgrep fd bat eza zoxide helix alacritty noto-fonts noto-fonts-emoji)
 
 package() { :; }

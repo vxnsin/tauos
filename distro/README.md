@@ -2,6 +2,12 @@
 
 | | |
 |---|---|
-| profile/ | the archiso profile and the ISO's package list |
-| packages/ | PKGBUILDs: `tau` (the whole workspace) and the meta packages `tauos-base`, `tauos-desktop`, `tauos-gaming` |
-| forge/ | builds the packages and the ISO |
+| packages.toml | how the workspace is split into packages |
+| packages/ | the PKGBUILDs. `tau/PKGBUILD` is written by forge |
+| profile/packages.x86_64 | what is on the ISO |
+| forge/ | `tauos-forge`: writes the PKGBUILD and checks that nothing is left out |
+
+```bash
+cargo run -p tauos-forge -- check
+cargo run -p tauos-forge -- pkgbuild
+```

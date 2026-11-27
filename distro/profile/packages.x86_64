@@ -1,14 +1,12 @@
 # base
 base
 linux
-linux-headers
 linux-firmware
 limine
-limine-snapper-sync
+efibootmgr
 btrfs-progs
 dosfstools
 e2fsprogs
-snapper
 networkmanager
 iwd
 bluez
@@ -21,63 +19,34 @@ upower
 power-profiles-daemon
 polkit
 greetd
-xdg-user-dirs
-xdg-utils
+zram-generator
 
-# hardware
+# every GPU, the live system does not know the machine yet
 mesa
-lib32-mesa
 vulkan-radeon
-lib32-vulkan-radeon
 vulkan-intel
-lib32-vulkan-intel
-vulkan-icd-loader
-lib32-vulkan-icd-loader
 intel-ucode
 amd-ucode
-pciutils
-usbutils
 sof-firmware
 
 # the desktop
 hyprland
-xdg-desktop-portal
 xdg-desktop-portal-hyprland
 xorg-xwayland
-wl-clipboard
-tau
-tauos-base
-tauos-desktop
-zen-browser-bin
-zed
-
-# rust tools
-uutils-coreutils
-sudo-rs
-fish
-starship
-ripgrep
-fd
-bat
-eza
-zoxide
-helix
+tau-desktop
+tau-apps
+tauos-install
 alacritty
-
-# gaming
-tauos-gaming
-steam
-gamescope
-mangohud
-lib32-mangohud
+fish
 
 # fonts
-ttf-rubik-vf
+ttf-rubik-vf  # from the TauOS repository, Arch does not have it
 ttf-material-symbols-variable
 ttf-jetbrains-mono
 noto-fonts
 noto-fonts-emoji
 
-# the live system only
-archinstall
-tauos-install
+# what archiso needs to boot the live system
+mkinitcpio
+mkinitcpio-archiso
+syslinux
