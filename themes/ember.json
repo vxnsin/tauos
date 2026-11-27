@@ -55,10 +55,5 @@
     "#f2a0b8",
     "#a6e4dc",
     "#fbeadc"
-  ],
-  "fonts": {
-    "ui": "JetBrains Mono",
-    "mono": "JetBrains Mono",
-    "icons": "Symbols Nerd Font Mono"
-  }
+  ]
 }
