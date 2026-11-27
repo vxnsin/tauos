@@ -5,3 +5,7 @@ edition.workspace = true
 description = "The infinite canvas"
 
 [dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
