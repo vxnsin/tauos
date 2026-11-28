@@ -41,6 +41,8 @@ pub struct Settings {
     pub layout: Layout,
     /// Off makes every animation instant.
     pub animations: bool,
+    /// The command Super+Return runs.
+    pub terminal: String,
     pub fonts: Fonts,
     pub game_mode: GameMode,
 }
@@ -69,6 +71,7 @@ impl Default for Settings {
             theme: "nebula".to_string(),
             layout: Layout::default(),
             animations: true,
+            terminal: "alacritty".to_string(),
             fonts: Fonts::default(),
             game_mode: GameMode::default(),
         }

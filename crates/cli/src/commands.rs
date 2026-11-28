@@ -163,7 +163,7 @@ mod tests {
         );
 
         let said = run(|out| theme_set(&paths, "sakura", out)).unwrap();
-        assert_eq!(said, "theme sakura, 2 files written\n");
+        assert_eq!(said, "theme sakura, 4 files written\n");
         assert_eq!(Settings::load(&paths.settings()).unwrap().theme, "sakura");
 
         let sakura = Theme::find(&paths.theme_dirs(), "sakura").unwrap();

@@ -48,7 +48,23 @@ end
 -- Border and background colors, written by `tau theme` into ~/.config/hypr/tau/colors.lua
 pcall(require, "tau.colors")
 
-local terminal = "alacritty"
+-- The terminal the settings name. They are TOML, of which one line is read here.
+local function setting(key)
+    local config = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
+    local file = io.open(config .. "/tau/tau.toml")
+    if not file then return nil end
+    local found
+    for line in file:lines() do
+        -- top-level keys only: a table header ends the part of the file they are in
+        if line:match("^%s*%[") then break end
+        local value = line:match("^%s*" .. key .. "%s*=%s*\"([^\"]*)\"")
+        if value and value ~= "" then found = value end
+    end
+    file:close()
+    return found
+end
+
+local terminal = setting("terminal") or "alacritty"
 
 hl.bind("SUPER + Return", hl.dsp.exec_cmd(terminal), { description = "terminal" })
 hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "close the window" })

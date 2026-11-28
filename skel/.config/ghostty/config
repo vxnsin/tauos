@@ -1,0 +1,5 @@
+# Your Ghostty config. The theme line brings in the colors of the TauOS theme; whatever
+# you set below it wins. TauOS never writes to this file again.
+
+theme = tau
+font-family = JetBrains Mono
