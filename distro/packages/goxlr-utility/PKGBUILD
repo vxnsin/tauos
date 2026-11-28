@@ -1,0 +1,27 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=goxlr-utility
+pkgver=1.2.4
+pkgrel=1
+pkgdesc="Runs a TC-Helicon GoXLR or GoXLR Mini, as its developers build it"
+arch=(x86_64)
+url="https://github.com/GoXLR-on-Linux/goxlr-utility"
+license=(MIT)
+depends=(gcc-libs libpulse speech-dispatcher)
+options=(!strip !debug)
+source=("$url/releases/download/v$pkgver/goxlr-utility_$pkgver-1_amd64.deb"
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/GoXLR-on-Linux/goxlr-utility/v$pkgver/LICENSE")
+noextract=("goxlr-utility_$pkgver-1_amd64.deb")
+sha256sums=(a0d3fde61d22638b109b419d1240af526398ddf79a22a91aa9ad766d53476832
+            56c87b746262d5bc87856b24a066ab888042489347ff07878d0234fcb61d1635)
+
+package() {
+  # a Debian package is an archive with the files in an archive inside
+  bsdtar -xOf "goxlr-utility_$pkgver-1_amd64.deb" data.tar.xz | tar -xJ -C "$pkgdir" --no-same-owner
+
+  # rules that come from a package live under /usr; /etc is for the machine's own
+  install -d "$pkgdir/usr/lib/udev/rules.d"
+  mv "$pkgdir/etc/udev/rules.d/50-goxlr.rules" "$pkgdir/usr/lib/udev/rules.d/"
+  rm -r "$pkgdir/etc"
+  rm -rf "$pkgdir/usr/share/doc"
+  install -Dm0644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

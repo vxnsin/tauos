@@ -1,0 +1,28 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=spicetify-cli
+pkgver=2.46.7
+pkgrel=1
+pkgdesc="Themes and extensions for the Spotify client, as its developers build it"
+arch=(x86_64)
+url="https://github.com/spicetify/cli"
+license=(LGPL-2.1-only)
+depends=(glibc)
+options=(!strip !debug)
+source=("$url/releases/download/v$pkgver/spicetify-$pkgver-linux-amd64.tar.gz"
+        "LICENSE-$pkgver::https://raw.githubusercontent.com/spicetify/cli/v$pkgver/LICENSE")
+noextract=("spicetify-$pkgver-linux-amd64.tar.gz")
+sha256sums=(be73b8c82c445f0d5425ef6044d5d46330fb7a3413d81031225c71bba55bb3e2
+            20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331)
+
+package() {
+  # the program looks for its themes and extensions next to itself
+  install -d "$pkgdir/opt/spicetify-cli"
+  tar -xf "spicetify-$pkgver-linux-amd64.tar.gz" -C "$pkgdir/opt/spicetify-cli" --no-same-owner
+  chmod -R u=rwX,go=rX "$pkgdir/opt/spicetify-cli"
+
+  install -Dm0755 /dev/stdin "$pkgdir/usr/bin/spicetify" <<'EOF'
+#!/bin/sh
+exec /opt/spicetify-cli/spicetify "$@"
+EOF
+  install -Dm0644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,40 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=vesktop
+pkgver=1.7.2
+pkgrel=1
+pkgdesc="Discord with Vencord built in, as its developers build it"
+arch=(x86_64)
+url="https://github.com/Vencord/Vesktop"
+license=(GPL-3.0-or-later)
+depends=(alsa-lib gtk3 nss)
+optdepends=('libnotify: notifications' 'xdg-utils: opening links')
+# Electron's own files must stay as they are
+options=(!strip !debug)
+source=("$url/releases/download/v$pkgver/vesktop-$pkgver.tar.gz"
+        "vesktop-$pkgver.svg::$url/raw/refs/tags/v$pkgver/build/icon.svg")
+noextract=("vesktop-$pkgver.tar.gz")
+sha256sums=(488373d9593602d991226b751c70379672f4411ae0142c7e04bbad3bd9a7d50e
+            7d0f9dbdb3c86f800577d7fb26a22defeb7025d10c405f634d3c2b939a75be7f)
+
+package() {
+  install -d "$pkgdir/opt/vesktop"
+  # without the file that makes it look for updates by itself: pacman does that
+  tar -xf "vesktop-$pkgver.tar.gz" -C "$pkgdir/opt/vesktop" --strip-components=1 --exclude='*app-update.yml'
+
+  install -Dm0755 /dev/stdin "$pkgdir/usr/bin/vesktop" <<'EOF'
+#!/bin/sh
+exec /opt/vesktop/vesktop "$@"
+EOF
+  install -Dm0644 /dev/stdin "$pkgdir/usr/share/applications/vesktop.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Vesktop
+GenericName=Internet Messenger
+Comment=Discord with Vencord built in
+Exec=vesktop %U
+Icon=vesktop
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=vesktop
+EOF
+  install -Dm0644 "vesktop-$pkgver.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/vesktop.svg"
+}

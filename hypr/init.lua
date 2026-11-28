@@ -93,6 +93,15 @@ hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd(volume .. "5%+"), { locked = tru
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd(volume .. "5%-"), { locked = true, repeating = true })
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
 
+-- Whether a program is installed.
+local function has(path)
+    local file = io.open(path)
+    if file then file:close() end
+    return file ~= nil
+end
+
 hl.on("hyprland.start", function()
     hl.exec_cmd("taud")
+    -- A GoXLR does nothing until its daemon has loaded a profile into it
+    if has("/usr/bin/goxlr-daemon") then hl.exec_cmd("goxlr-daemon") end
 end)

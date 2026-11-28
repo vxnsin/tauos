@@ -210,7 +210,19 @@ mod tests {
             .iter()
             .map(|dir| dir.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, ["tau", "tauos-base", "tauos-gaming", "ttf-rubik"]);
+        assert_eq!(
+            names,
+            [
+                "goxlr-utility",
+                "millennium",
+                "spicetify-cli",
+                "tau",
+                "tauos-base",
+                "tauos-gaming",
+                "ttf-rubik",
+                "vesktop"
+            ]
+        );
     }
 
     #[test]
