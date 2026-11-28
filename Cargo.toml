@@ -8,6 +8,7 @@ serde_json = "1"
 toml = "1"
 toml_edit = "0.25"
 clap = { version = "4", features = ["derive"] }
+iced = { version = "0.14", features = ["svg"] }
 
 [workspace.package]
 version = "0.1.0"

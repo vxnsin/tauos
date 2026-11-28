@@ -2,6 +2,8 @@
 name = "tau-ui"
 version.workspace = true
 edition.workspace = true
-description = "The UI toolkit: widgets, motion, layer-shell windows"
+description = "The UI toolkit: the look, the widgets, motion"
 
 [dependencies]
+iced.workspace = true
+tau-theme = { path = "../theme" }
