@@ -88,6 +88,31 @@ impl Tones {
     /// Tones made from the plain palette, for themes that bring none or only some.
     pub fn derive(c: &Colors) -> Tones {
         let surface = c.bg.mix(c.primary, 4);
+        // On a light background everything turns around: surfaces step darker, and the
+        // colors that carry text or fill a button have to be the dark ones.
+        if c.bg.luminance() > 0.4 {
+            return Tones {
+                surface,
+                container: surface.darken(4),
+                high: surface.darken(8),
+                highest: surface.darken(12),
+                primary: c.primary.darken(30),
+                on_primary: c.primary.lighten(92),
+                primary_container: c.primary.lighten(70),
+                on_primary_container: c.primary.darken(70),
+                secondary: c.secondary.darken(30),
+                secondary_container: c.secondary.mix(c.bg, 72),
+                tertiary: c.accent.darken(35),
+                text: c.text,
+                dim: c.text_dim,
+                outline: c.frame.mix(c.bg, 30),
+                page: c.bg.darken(7),
+                ok: c.ok.darken(30),
+                ok_container: c.ok.lighten(75),
+                error: c.danger.darken(30),
+                error_container: c.danger.lighten(75),
+            };
+        }
         Tones {
             surface,
             container: surface.lighten(5),
