@@ -14,7 +14,7 @@ bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
 share = ["themes", "templates", "hypr", "skel"]
 depends = [
     "hyprland", "greetd", "greetd-tuigreet", "alacritty", "pipewire", "wireplumber", "networkmanager", "bluez", "upower",
-    "power-profiles-daemon", "ttf-rubik-vf", "ttf-material-symbols-variable", "ttf-jetbrains-mono",
+    "power-profiles-daemon", "ttf-rubik", "ttf-material-symbols-variable", "ttf-jetbrains-mono",
 ]
 
 [package.tau-apps]
