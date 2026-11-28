@@ -13,6 +13,8 @@ pub trait Console {
     fn line(&mut self) -> io::Result<String>;
     /// One line that must not show on the screen while it is typed.
     fn secret(&mut self) -> io::Result<String>;
+    /// Switches the keyboard to this keymap for the rest of the questions.
+    fn keymap(&mut self, name: &str);
 }
 
 /// The real console. `stty` turns the echo off for passwords.
@@ -47,6 +49,16 @@ impl Console for Terminal {
         Terminal::echo(true);
         self.say("\n")?;
         line
+    }
+
+    fn keymap(&mut self, name: &str) {
+        // only names loadkeys can take; a wrong one is reported with the other answers
+        if name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            let _ = std::process::Command::new("loadkeys").arg(name).status();
+        }
     }
 }
 
@@ -100,6 +112,10 @@ fn secret_twice(console: &mut impl Console, text: &str, may_be_empty: bool) -> i
 pub fn ask(system: &System, before: &Answers, console: &mut impl Console) -> io::Result<Answers> {
     let mut answers = before.clone();
 
+    // First, and used at once: a password typed on the wrong layout locks its owner out
+    answers.keymap = question(console, "Keyboard (us, de-latin1, uk, fr ...)", &before.keymap)?;
+    console.keymap(&answers.keymap);
+
     if system.disks.is_empty() {
         return Err(io::Error::other("there is no disk to install on"));
     }
@@ -128,7 +144,6 @@ pub fn ask(system: &System, before: &Answers, console: &mut impl Console) -> io:
     answers.user = question(console, "Your user name", &before.user)?;
     answers.password = secret_twice(console, "Password", false)?;
     answers.hostname = question(console, "Name of this computer", &before.hostname)?;
-    answers.keymap = question(console, "Keyboard (us, de-latin1, uk, fr ...)", &before.keymap)?;
     answers.timezone = question(console, "Time zone (like Europe/Berlin)", &before.timezone)?;
     answers.locale = question(
         console,
@@ -156,6 +171,8 @@ mod tests {
     struct Typed {
         lines: std::collections::VecDeque<&'static str>,
         shown: String,
+        /// Each switch, and how many lines were still to be typed then.
+        keymaps: Vec<(String, usize)>,
     }
 
     impl Typed {
@@ -163,6 +180,7 @@ mod tests {
             Typed {
                 lines: lines.iter().copied().collect(),
                 shown: String::new(),
+                keymaps: Vec::new(),
             }
         }
     }
@@ -181,11 +199,14 @@ mod tests {
         fn secret(&mut self) -> io::Result<String> {
             self.line()
         }
+        fn keymap(&mut self, name: &str) {
+            self.keymaps.push((name.to_string(), self.lines.len()));
+        }
     }
 
     #[test]
     fn enter_takes_the_default() {
-        let mut typed = Typed::new(&["1", "luis", "pw", "pw", "", "", "", "", "", "", ""]);
+        let mut typed = Typed::new(&["", "1", "luis", "pw", "pw", "", "", "", "", "", ""]);
         let answers = ask(&system(), &Answers::default(), &mut typed).unwrap();
         assert_eq!(answers.disk, "/dev/nvme0n1");
         assert_eq!((answers.user.as_str(), answers.password.as_str()), ("luis", "pw"));
@@ -205,6 +226,7 @@ mod tests {
     #[test]
     fn wrong_input_is_asked_again() {
         let mut typed = Typed::new(&[
+            "de-latin1", // the keyboard comes first
             "9",
             "x",
             "2", // the disk, until it is one of them
@@ -214,7 +236,6 @@ mod tests {
             "pw",
             "pw", // the password, until both are the same
             "box",
-            "de-latin1",
             "Europe/Berlin",
             "de_DE.UTF-8",
             "open sesame",
@@ -230,11 +251,13 @@ mod tests {
         assert_eq!(answers.encryption.as_deref(), Some("open sesame"));
         assert!(!answers.games && answers.autologin);
         assert!(typed.shown.contains("Those were not the same."));
+        // switched before anything else was typed, the passwords included
+        assert_eq!(typed.keymaps, [("de-latin1".to_string(), 16)]);
     }
 
     #[test]
     fn running_out_of_input_is_an_error_not_a_loop() {
-        let mut typed = Typed::new(&["9"]);
+        let mut typed = Typed::new(&["", "9"]);
         assert!(ask(&system(), &Answers::default(), &mut typed).is_err());
     }
 }
