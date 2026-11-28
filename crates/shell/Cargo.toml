@@ -5,3 +5,16 @@ edition.workspace = true
 description = "The shell: bar, launcher, panels, lockscreen"
 
 [dependencies]
+chrono.workspace = true
+iced.workspace = true
+tau-config = { path = "../config" }
+tau-hypr = { path = "../hypr" }
+tau-theme = { path = "../theme" }
+tau-ui = { path = "../ui" }
+
+# Layer surfaces exist on Wayland only
+[target.'cfg(target_os = "linux")'.dependencies]
+iced_exwlshell = { version = "0.21.4", default-features = false }
+
+[dev-dependencies]
+iced_test = "0.14"

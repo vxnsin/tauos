@@ -11,7 +11,7 @@ jobs:
       options: --privileged
     timeout-minutes: 90
     steps:
-      - run: pacman -Syu --noconfirm --needed git rust archiso python-fonttools
+      - run: pacman -Syu --noconfirm --needed git rust archiso python-fonttools libxkbcommon wayland
       - uses: actions/checkout@v5
       - name: Packages
         run: |

@@ -15,7 +15,7 @@ pkgrel=1
 arch=(x86_64 aarch64)
 url="{url}"
 license=({license})
-makedepends=(cargo)
+makedepends=(cargo libxkbcommon wayland)
 # the release profile strips, there is nothing left for a debug package
 options=(!debug)
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")

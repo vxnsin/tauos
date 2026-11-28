@@ -13,7 +13,8 @@ description = "The TauOS desktop: shell, daemon, login screen and the tau comman
 bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
 share = ["themes", "templates", "hypr", "skel"]
 depends = [
-    "hyprland", "greetd", "greetd-tuigreet", "pipewire", "wireplumber", "networkmanager", "bluez", "upower",
+    "hyprland", "libxkbcommon", "wayland", "greetd", "greetd-tuigreet", "pipewire", "wireplumber",
+    "networkmanager", "bluez", "upower",
     "power-profiles-daemon", "ttf-rubik", "ttf-material-symbols-variable", "ttf-jetbrains-mono",
 ]
 

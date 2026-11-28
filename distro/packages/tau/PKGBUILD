@@ -8,7 +8,7 @@ pkgrel=1
 arch=(x86_64 aarch64)
 url="https://github.com/vxnsin/tauos"
 license=(LicenseRef-undecided)
-makedepends=(cargo)
+makedepends=(cargo libxkbcommon wayland)
 # the release profile strips, there is nothing left for a debug package
 options=(!debug)
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
@@ -48,7 +48,7 @@ package_tau-bridges() {
 
 package_tau-desktop() {
   pkgdesc="The TauOS desktop: shell, daemon, login screen and the tau command"
-  depends=(hyprland greetd greetd-tuigreet pipewire wireplumber networkmanager bluez upower power-profiles-daemon ttf-rubik ttf-material-symbols-variable ttf-jetbrains-mono)
+  depends=(hyprland libxkbcommon wayland greetd greetd-tuigreet pipewire wireplumber networkmanager bluez upower power-profiles-daemon ttf-rubik ttf-material-symbols-variable ttf-jetbrains-mono)
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
   install -d "$pkgdir/usr/share/tau"

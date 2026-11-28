@@ -71,7 +71,7 @@ hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "close the window" }
 hl.bind("SUPER + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }), { description = "fullscreen" })
 hl.bind("SUPER + M", hl.dsp.window.fullscreen({ mode = "maximized" }), { description = "maximize" })
 hl.bind("SUPER + V", hl.dsp.window.float({ action = "toggle" }), { description = "float or tile" })
-hl.bind("SUPER + Space", hl.dsp.exec_cmd("tau shell toggle launcher"), { description = "launcher" })
+hl.bind("SUPER + Space", hl.dsp.exec_cmd("tau-shell launcher"), { description = "launcher" })
 hl.bind("SUPER + SHIFT + E", hl.dsp.exit(), { description = "log out" })
 
 for _, direction in ipairs({ "left", "right", "up", "down" }) do
@@ -102,6 +102,7 @@ end
 
 hl.on("hyprland.start", function()
     hl.exec_cmd("taud")
+    hl.exec_cmd("tau-shell")
     -- A GoXLR does nothing until its daemon has loaded a profile into it
     if has("/usr/bin/goxlr-daemon") then hl.exec_cmd("goxlr-daemon") end
 end)
