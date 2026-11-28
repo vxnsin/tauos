@@ -15,12 +15,13 @@ cargo run -p tauos-forge -- check
 cargo run -p tauos-forge -- pkgbuild
 ```
 
-On Arch, with `rust`, `archiso`, `python-fonttools`, `libxkbcommon`, `wayland`, and `qemu-base`, `edk2-ovmf`, `mtools` for the last two:
+On Arch, with `rust`, `archiso`, `python-fonttools`, `libxkbcommon`, `wayland`, and `qemu-base`, `edk2-ovmf`, `mtools` for the last three:
 
 ```bash
 tauos-forge repo                 # every package into distro/out/repo, not as root
 sudo tauos-forge profile
 sudo tauos-forge iso             # distro/out/iso/tauos-*.iso
 tauos-forge vm install distro/out/iso/tauos-*.iso --plan distro/test/plan.toml
-tauos-forge vm boot --user tester --password tester
+tauos-forge vm boot --user tester --password tester --terminal kitty
+tauos-forge vm window distro/out/iso/tauos-*.iso   # installs through the window, pictures in distro/out/vm
 ```

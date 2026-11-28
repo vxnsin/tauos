@@ -53,12 +53,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf mtools dosfstools libarchive-tools
       - run: cargo build --release -p tauos-forge
-      - name: Live system
-        run: target/release/tauos-forge vm live iso/*.iso
-      - name: Install
+      - name: Install from a plan
         run: target/release/tauos-forge vm install iso/*.iso --plan distro/test/plan.toml
       - name: Boot
-        run: target/release/tauos-forge vm boot --user tester --password tester
+        run: >
+          target/release/tauos-forge vm boot --user tester --password tester --terminal kitty
+          --package mpv --package vesktop --package goxlr-utility --package spicetify-cli --package millennium
+      - name: Install in the window
+        run: target/release/tauos-forge vm window iso/*.iso
       - name: Logs
         if: always()
         run: |

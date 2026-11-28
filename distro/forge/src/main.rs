@@ -40,14 +40,21 @@ enum Vm {
         #[arg(long)]
         plan: PathBuf,
     },
-    /// Boot the ISO through its own boot menu and take a picture of the screen
-    Live { iso: PathBuf },
+    /// Boot the ISO through its own boot menu, install by pressing keys in the installer's
+    /// window, boot the result, and take pictures all along
+    Window { iso: PathBuf },
     /// Boot the installed disk, log in and check that the desktop runs
     Boot {
         #[arg(long)]
         user: String,
         #[arg(long)]
         password: String,
+        /// The terminal the plan chose, which has to open
+        #[arg(long, default_value = "alacritty")]
+        terminal: String,
+        /// A package the plan picked, which has to be installed. May be given more than once
+        #[arg(long = "package")]
+        packages: Vec<String>,
     },
 }
 
@@ -112,12 +119,19 @@ fn main() {
                     let disk = vm::install(&iso, &plan, &dir).unwrap_or_else(|err| fail(err));
                     println!("installed on {}", disk.display());
                 }
-                Vm::Live { iso } => {
-                    let picture = vm::live(&iso, &dir).unwrap_or_else(|err| fail(err));
-                    println!("{}", picture.display());
+                Vm::Window { iso } => {
+                    for picture in vm::window(&iso, &dir).unwrap_or_else(|err| fail(err)) {
+                        println!("{}", picture.display());
+                    }
                 }
-                Vm::Boot { user, password } => {
-                    let failed = vm::boot(&dir, &user, &password).unwrap_or_else(|err| fail(err));
+                Vm::Boot {
+                    user,
+                    password,
+                    terminal,
+                    packages,
+                } => {
+                    let failed = vm::boot(&dir, &user, &password, &terminal, &packages)
+                        .unwrap_or_else(|err| fail(err));
                     if !failed.is_empty() {
                         fail(format!("not right: {}", failed.join(", ")));
                     }

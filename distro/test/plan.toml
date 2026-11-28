@@ -6,3 +6,7 @@ password = "tester"
 autologin = true
 gpu = "generic"
 kernel-params = "console=ttyS0,115200"
+# not the defaults, so that what is chosen is what gets checked
+terminal = "kitty"
+browser = "none"
+programs = ["mpv", "vesktop", "goxlr", "spicetify", "millennium"]

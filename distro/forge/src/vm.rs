@@ -1,5 +1,6 @@
-//! Trying an ISO in QEMU: an unattended install, then a boot of the installed disk with
-//! a look at what runs. Talks to the machine over its serial console.
+//! Trying an ISO in QEMU: an unattended install and a boot of the installed disk with a
+//! look at what runs, over the serial console; and an install through the installer's
+//! window, with keys pressed and pictures taken over QEMU's control socket.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -256,59 +257,209 @@ pub fn install(iso: &Path, plan: &Path, dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Asks QEMU for a picture of the screen.
-fn screenshot(socket: &Path, to: &Path) -> Result<(), String> {
-    let mut qmp = io(UnixStream::connect(socket), socket)?;
-    let _ = qmp.set_read_timeout(Some(Duration::from_secs(20)));
-    let mut answer = [0u8; 4096];
-    let mut talk = |line: String| -> Result<String, String> {
-        if !line.is_empty() {
-            qmp.write_all(line.as_bytes()).map_err(|err| err.to_string())?;
-        }
-        let n = qmp
-            .read(&mut answer)
-            .map_err(|err| format!("QEMU did not answer: {err}"))?;
-        Ok(String::from_utf8_lossy(&answer[..n]).into_owned())
-    };
-    talk(String::new())?;
-    talk("{\"execute\":\"qmp_capabilities\"}\n".to_string())?;
-    let said = talk(format!(
-        "{{\"execute\":\"screendump\",\"arguments\":{{\"filename\":\"{}\",\"format\":\"png\"}}}}\n",
-        to.display()
-    ))?;
-    if said.contains("\"error\"") {
-        return Err(format!("screendump: {}", said.trim()));
-    }
-    Ok(())
+/// QEMU's control socket: pictures of the screen, and keys pressed on its keyboard.
+struct Qmp {
+    socket: UnixStream,
 }
 
-/// Boots the ISO the way a stick boots, through its own boot menu, and takes a picture of
-/// the screen once the live system had time to come up.
-pub fn live(iso: &Path, dir: &Path) -> Result<PathBuf, String> {
+impl Qmp {
+    /// QEMU makes the socket a moment after it starts.
+    fn connect(path: &Path) -> Result<Qmp, String> {
+        let start = Instant::now();
+        let socket = loop {
+            match UnixStream::connect(path) {
+                Ok(socket) => break socket,
+                Err(err) if start.elapsed() > Duration::from_secs(20) => return io(Err(err), path),
+                Err(_) => std::thread::sleep(Duration::from_millis(200)),
+            }
+        };
+        let _ = socket.set_read_timeout(Some(Duration::from_secs(30)));
+        let mut qmp = Qmp { socket };
+        qmp.answer()?;
+        qmp.command("{\"execute\":\"qmp_capabilities\"}")?;
+        Ok(qmp)
+    }
+
+    /// Reads until QEMU answers; events it reports in between are skipped.
+    fn answer(&mut self) -> Result<String, String> {
+        let mut text = String::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = self
+                .socket
+                .read(&mut chunk)
+                .map_err(|err| format!("QEMU did not answer: {err}"))?;
+            if n == 0 {
+                return Err("QEMU closed its control socket".to_string());
+            }
+            text.push_str(&String::from_utf8_lossy(&chunk[..n]));
+            let answered = text.lines().any(|line| {
+                line.contains("\"return\"") || line.contains("\"error\"") || line.contains("\"QMP\"")
+            });
+            if answered && text.ends_with('\n') {
+                return Ok(text);
+            }
+        }
+    }
+
+    fn command(&mut self, json: &str) -> Result<String, String> {
+        self.socket
+            .write_all(format!("{json}\n").as_bytes())
+            .map_err(|err| err.to_string())?;
+        let said = self.answer()?;
+        if said.contains("\"error\"") {
+            return Err(format!("{json}: {}", said.trim()));
+        }
+        Ok(said)
+    }
+
+    fn screenshot(&mut self, to: &Path) -> Result<(), String> {
+        self.command(&format!(
+            "{{\"execute\":\"screendump\",\"arguments\":{{\"filename\":\"{}\",\"format\":\"png\"}}}}",
+            to.display()
+        ))
+        .map(|_| ())
+    }
+
+    /// Presses keys together, like `["ctrl", "ret"]`. The names are QEMU's key codes.
+    fn press(&mut self, keys: &[&str]) -> Result<(), String> {
+        let keys: Vec<String> = keys
+            .iter()
+            .map(|key| format!("{{\"type\":\"qcode\",\"data\":\"{key}\"}}"))
+            .collect();
+        self.command(&format!(
+            "{{\"execute\":\"send-key\",\"arguments\":{{\"keys\":[{}]}}}}",
+            keys.join(",")
+        ))?;
+        std::thread::sleep(Duration::from_millis(250));
+        Ok(())
+    }
+
+    /// Types lowercase letters and digits, one key each.
+    fn write(&mut self, text: &str) -> Result<(), String> {
+        text.chars()
+            .try_for_each(|c| self.press(&[c.to_string().as_str()]))
+    }
+}
+
+/// The user the window test makes. Its password is the same word.
+const WINDOW_USER: &str = "tester";
+
+/// Boots the ISO the way a stick boots, through its own boot menu, and installs by
+/// pressing keys in the installer's window. Then boots what was installed and logs in.
+/// Every page becomes a picture in `dir`; looking at them is the check.
+pub fn window(iso: &Path, dir: &Path) -> Result<Vec<PathBuf>, String> {
     io(std::fs::create_dir_all(dir), dir)?;
-    let disk = dir.join("live.qcow2");
-    let _ = std::fs::remove_file(&disk);
-    let _ = std::fs::remove_file(dir.join("vars.fd"));
+    let work = dir.join("window");
+    let _ = std::fs::remove_dir_all(&work);
+    io(std::fs::create_dir_all(&work), &work)?;
+    let disk = work.join("disk.qcow2");
     run(Command::new("qemu-img")
         .args(["create", "-q", "-f", "qcow2"])
         .arg(&disk)
-        .arg("1G"))?;
-    let socket = dir.join("qmp.sock");
-    let _ = std::fs::remove_file(&socket);
-    let mut qemu = machine(dir, &disk)?;
-    qemu.arg("-cdrom")
-        .arg(iso)
-        .args(["-device", "virtio-vga"])
-        .arg("-qmp")
-        .arg(format!("unix:{},server,nowait", socket.display()));
+        .arg("32G"))?;
+    let socket = work.join("qmp.sock");
+    let display = |qemu: &mut Command| {
+        qemu.args(["-device", "virtio-vga"])
+            .arg("-qmp")
+            .arg(format!("unix:{},server,nowait", socket.display()));
+    };
+    let second = Duration::from_secs(1);
+    let shoot = |qmp: &mut Qmp, name: &str| qmp.screenshot(&dir.join(format!("window-{name}.png")));
 
-    let console = Console::start(qemu, &dir.join("live.log"))?;
-    std::thread::sleep(Duration::from_secs(90));
-    let picture = dir.join("live.png");
-    let result = screenshot(&socket, &picture);
+    let mut qemu = machine(&work, &disk)?;
+    qemu.arg("-cdrom").arg(iso);
+    display(&mut qemu);
+    let mut console = Console::start(qemu, &dir.join("window.log"))?;
+    let installed = (|| -> Result<(), String> {
+        let mut qmp = Qmp::connect(&socket)?;
+        // the boot menu, the live system, Hyprland, the window
+        std::thread::sleep(100 * second);
+        shoot(&mut qmp, "1-keyboard")?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        shoot(&mut qmp, "2-region")?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        // the machine has one disk, so it is chosen already
+        shoot(&mut qmp, "3-disk")?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        for _ in 0..3 {
+            qmp.write(WINDOW_USER)?;
+            qmp.press(&["tab"])?;
+        }
+        std::thread::sleep(second);
+        shoot(&mut qmp, "4-user")?;
+        // the typing is in the computer's name now, where Enter goes on
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        shoot(&mut qmp, "5-colors")?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        shoot(&mut qmp, "6-programs")?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(5 * second);
+        shoot(&mut qmp, "7-summary")?;
+        qmp.press(&["ctrl", "ret"])?;
+        std::thread::sleep(45 * second);
+        shoot(&mut qmp, "8-installing")?;
+
+        // Enter does nothing while it installs and restarts once it is done, which ends
+        // this QEMU. A picture before every second Enter, so the last page is on one.
+        let start = Instant::now();
+        let mut round = 0;
+        while console.child.try_wait().map_err(|err| err.to_string())?.is_none() {
+            if start.elapsed() > Duration::from_secs(45 * 60) {
+                return Err("the install in the window did not end, see window-9-end.png".to_string());
+            }
+            std::thread::sleep(15 * second);
+            round += 1;
+            if qmp.screenshot(&dir.join("window-9-end.png")).is_err() {
+                break;
+            }
+            if round % 2 == 0 && qmp.press(&["ret"]).is_err() {
+                break;
+            }
+        }
+        Ok(())
+    })();
     console.stop();
-    let _ = std::fs::remove_file(dir.join("vars.fd"));
-    result.map(|_| picture)
+    installed?;
+
+    // what the window installed: its login, then the desktop with a terminal
+    let _ = std::fs::remove_file(&socket);
+    let mut qemu = machine(&work, &disk)?;
+    display(&mut qemu);
+    let console = Console::start(qemu, &dir.join("window-boot.log"))?;
+    let booted = (|| -> Result<(), String> {
+        let mut qmp = Qmp::connect(&socket)?;
+        std::thread::sleep(60 * second);
+        shoot(&mut qmp, "10-login")?;
+        qmp.write(WINDOW_USER)?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(2 * second);
+        qmp.write(WINDOW_USER)?;
+        qmp.press(&["ret"])?;
+        std::thread::sleep(30 * second);
+        shoot(&mut qmp, "11-desktop")?;
+        qmp.press(&["meta_l", "ret"])?;
+        std::thread::sleep(10 * second);
+        shoot(&mut qmp, "12-terminal")
+    })();
+    console.stop();
+    booted?;
+
+    let mut pictures: Vec<PathBuf> = io(std::fs::read_dir(dir), dir)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with("window-") && name.ends_with(".png")
+        })
+        .collect();
+    pictures.sort();
+    Ok(pictures)
 }
 
 /// What a booted TauOS is asked, and the words that must be in the answer.
@@ -338,12 +489,28 @@ const CHECKS: &[(&str, &str, &str)] = &[
         "pgrep -x taud >/dev/null && echo taud-$((1+1))",
         "taud-2",
     ),
+    (
+        "tau-shell runs",
+        "pgrep -x tau-shell >/dev/null && echo shell-$((1+1))",
+        "shell-2",
+    ),
+    (
+        "the bar is on the screen",
+        "hyprctl -i 0 layers | grep -c tau-bar",
+        "1",
+    ),
     ("the theme is applied", "tau theme", "nebula"),
 ];
 
 /// Boots an installed disk, logs in on the serial console and runs the checks. Returns
 /// the checks that failed.
-pub fn boot(dir: &Path, user: &str, password: &str) -> Result<Vec<String>, String> {
+pub fn boot(
+    dir: &Path,
+    user: &str,
+    password: &str,
+    terminal: &str,
+    packages: &[String],
+) -> Result<Vec<String>, String> {
     let disk = dir.join("disk.qcow2");
     let socket = dir.join("qmp.sock");
     let _ = std::fs::remove_file(&socket);
@@ -389,26 +556,65 @@ pub fn boot(dir: &Path, user: &str, password: &str) -> Result<Vec<String>, Strin
         }
 
         // what was drawn: the empty desktop, then with a terminal on it
-        if let Err(err) = screenshot(&socket, &dir.join("desktop.png")) {
+        let mut qmp = Qmp::connect(&socket)?;
+        if let Err(err) = qmp.screenshot(&dir.join("desktop.png")) {
             eprintln!("tauos-forge: {err}");
         }
+        // the terminal the plan chose, started the way Super+Return starts it
         console.ask(
-            "hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"alacritty\")'; sleep 8",
+            &format!("hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"{terminal}\")'; sleep 8"),
             minute,
         )?;
-        if !console
-            .ask("hyprctl -i 0 -j clients", minute)?
-            .contains("Alacritty")
+        let clients = console.ask("hyprctl -i 0 -j clients", minute)?.to_lowercase();
+        if !clients.contains(&format!("\"class\": \"{terminal}\""))
+            && !clients.contains(&format!(".{terminal}\""))
         {
-            failed.push("a terminal opens".to_string());
+            failed.push(format!("{terminal} opens"));
         }
-        if let Err(err) = screenshot(&socket, &dir.join("terminal.png")) {
+        // what the plan picked on top has to be installed
+        for package in packages {
+            let asked = format!("pacman -Q {package} >/dev/null 2>&1 && echo there-$((1+1))");
+            if !console.ask(&asked, minute)?.contains("there-2") {
+                failed.push(format!("{package} is installed"));
+            }
+        }
+        let named =
+            format!("grep -q 'terminal = \"{terminal}\"' ~/.config/tau/tau.toml && echo named-$((1+1))");
+        if !console.ask(&named, minute)?.contains("named-2") {
+            failed.push("the settings name the terminal".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("terminal.png")) {
             eprintln!("tauos-forge: {err}");
+        }
+
+        // the launcher, opened the way Super+Space opens it, and closed the same way
+        let open = "hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"tau-shell launcher\")'; sleep 6";
+        console.ask(open, minute)?;
+        if !console
+            .ask("hyprctl -i 0 layers | grep -c tau-launcher", minute)?
+            .contains('1')
+        {
+            failed.push("the launcher opens".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("launcher.png")) {
+            eprintln!("tauos-forge: {err}");
+        }
+        console.ask(open, minute)?;
+        if console
+            .ask(
+                "hyprctl -i 0 layers | grep -q tau-launcher && echo still-$((1+1))",
+                minute,
+            )?
+            .contains("still-2")
+        {
+            failed.push("the launcher closes".to_string());
         }
 
         // for whoever reads the log
         for command in [
             "systemctl --failed --no-pager",
+            "pgrep -a 'tau|goxlr'",
+            "hyprctl -i 0 layers",
             "loginctl list-sessions --no-pager",
             "journalctl -b -u greetd --no-pager | tail -n 40",
             "ls -la ~/.config/hypr ~/.config/hypr/tau",
