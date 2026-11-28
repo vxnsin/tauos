@@ -6,6 +6,7 @@ mod answers;
 pub mod ask;
 pub mod catalog;
 mod disk;
+pub mod gui;
 mod packages;
 mod plan;
 pub mod run;

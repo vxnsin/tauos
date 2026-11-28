@@ -1,6 +1,7 @@
-// tauos-install: puts TauOS on a disk. Asks on the console, or takes the answers from a file.
+// tauos-install: puts TauOS on a disk. Asks in a window, on the console, or takes the
+// answers from a file.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -11,9 +12,12 @@ use tauos_install::{Answers, Disk, Firmware, Gpu, Plan, System, steps};
 #[derive(Parser)]
 #[command(name = "tauos-install", version, about = "Installs TauOS on a disk")]
 struct Cli {
-    /// The answers as a TOML file, instead of being asked
+    /// The answers as a TOML file, instead of being asked. `-` reads them from standard input
     #[arg(long)]
     plan: Option<PathBuf>,
+    /// Ask on the console, also where a window could open
+    #[arg(long, conflicts_with = "plan")]
+    console: bool,
     /// Print every command and file instead of running anything
     #[arg(long)]
     dry_run: bool,
@@ -28,7 +32,13 @@ fn fail(message: impl std::fmt::Display) -> ! {
 }
 
 fn from_file(path: &PathBuf, dry_run: bool, uuid: &str) -> Plan {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|err| fail(format!("{}: {err}", path.display())));
+    let text = if path.as_os_str() == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text).map(|_| text)
+    } else {
+        std::fs::read_to_string(path)
+    }
+    .unwrap_or_else(|err| fail(format!("{}: {err}", path.display())));
     let answers: Answers =
         toml::from_str(&text).unwrap_or_else(|err| fail(format!("{}: {}", path.display(), err.message())));
 
@@ -78,6 +88,12 @@ fn from_questions(uuid: &str) -> Plan {
     }
 }
 
+/// Whether a window can open here.
+fn has_display() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    cfg!(target_os = "macos") || set("WAYLAND_DISPLAY") || set("DISPLAY")
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -86,9 +102,27 @@ fn main() {
         .map(|uuid| uuid.trim().to_string())
         .unwrap_or_else(|_| "00000000-0000-4000-8000-000000000000".to_string());
 
+    // The window starts the install as root itself; everything else has to be root already
+    let window = cli.plan.is_none() && !cli.console && has_display();
+    if !window && !cli.dry_run && !tauos_install::gui::work::is_root() {
+        fail("installing needs root: sudo tauos-install");
+    }
+
     let plan = match &cli.plan {
         Some(path) => from_file(path, cli.dry_run, &uuid),
-        None => from_questions(&uuid),
+        None if !window => from_questions(&uuid),
+        None => {
+            let mut system = System::detect();
+            if cli.dry_run && system.disks.is_empty() {
+                system = tauos_install::gui::App::example_system();
+            }
+            if let Err(err) = tauos_install::gui::run(system, uuid, cli.dry_run) {
+                fail(format!(
+                    "the window could not open: {err}\nTry tauos-install --console."
+                ));
+            }
+            return;
+        }
     };
     let steps = steps(&plan);
 
