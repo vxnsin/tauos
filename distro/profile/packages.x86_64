@@ -1,4 +1,5 @@
-# The live system: a console that installs. The desktop comes from the network.
+# The live system: Hyprland with the installer in it. What gets installed comes from the
+# network.
 
 # what archiso needs to boot
 base
@@ -15,6 +16,13 @@ networkmanager
 
 # the installer and what it runs
 tauos-install
+sudo
+
+# what the installer's window needs: Hyprland, the fonts, the themes
+tau-desktop
+
+# for what the installer has no page for, on Super+Return
+alacritty
 
 # to write a plan by hand
 helix

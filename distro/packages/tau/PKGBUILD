@@ -57,7 +57,7 @@ package_tau-desktop() {
 
 package_tauos-install() {
   pkgdesc="The TauOS installer"
-  depends=(arch-install-scripts gptfdisk dosfstools btrfs-progs e2fsprogs cryptsetup parted efibootmgr)
+  depends=(arch-install-scripts gptfdisk dosfstools btrfs-progs e2fsprogs cryptsetup parted efibootmgr sudo libxkbcommon wayland mesa ttf-rubik ttf-material-symbols-variable ttf-jetbrains-mono)
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tauos-install
 }

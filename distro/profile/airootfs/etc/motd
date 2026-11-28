@@ -1,8 +1,8 @@
 
   TauOS installer
 
-    tauos-install                    asks what it needs, then installs
-    tauos-install --plan plan.toml   takes the answers from a file
+    sudo tauos-install --console          asks what it needs, then installs
+    sudo tauos-install --plan plan.toml   takes the answers from a file
 
-  Wi-Fi first, if there is no cable: nmtui
+  Wi-Fi first, if there is no cable: sudo nmtui
 

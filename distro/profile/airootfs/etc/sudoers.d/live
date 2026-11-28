@@ -1,0 +1,2 @@
+# The live system has one user and nothing to protect: the installer runs from its session.
+live ALL=(ALL) NOPASSWD: ALL

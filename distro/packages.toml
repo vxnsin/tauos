@@ -32,5 +32,6 @@ description = "The TauOS installer"
 bins = ["tauos-install"]
 depends = [
     "arch-install-scripts", "gptfdisk", "dosfstools", "btrfs-progs", "e2fsprogs", "cryptsetup", "parted",
-    "efibootmgr",
+    "efibootmgr", "sudo", "libxkbcommon", "wayland", "mesa", "ttf-rubik", "ttf-material-symbols-variable",
+    "ttf-jetbrains-mono",
 ]
