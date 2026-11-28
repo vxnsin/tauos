@@ -16,11 +16,17 @@ pub struct Answers {
     pub locale: String,
     /// A console keymap, like `us` or `de-latin1`.
     pub keymap: String,
+    /// The keyboard layout in the desktop, like `de`. Without one it follows the keymap.
+    pub keyboard: Option<String>,
     /// Like `Europe/Berlin`.
     pub timezone: String,
     /// Without one the installer looks at the hardware.
     pub gpu: Option<Gpu>,
     pub kernel: String,
+    /// More kernel parameters, like `console=ttyS0` for a machine without a screen.
+    pub kernel_params: String,
+    /// Logs the user in without asking for the password.
+    pub autologin: bool,
     pub layout: String,
     pub theme: String,
     pub games: bool,
@@ -55,9 +61,12 @@ impl Default for Answers {
             password: String::new(),
             locale: "en_US.UTF-8".to_string(),
             keymap: "us".to_string(),
+            keyboard: None,
             timezone: "UTC".to_string(),
             gpu: None,
             kernel: "linux".to_string(),
+            kernel_params: String::new(),
+            autologin: false,
             layout: "tile".to_string(),
             theme: "nebula".to_string(),
             games: true,

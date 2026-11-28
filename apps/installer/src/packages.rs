@@ -2,7 +2,11 @@ use crate::{Filesystem, Gpu, Plan};
 
 const BASE: &[&str] = &[
     "base",
+    "mkinitcpio",
     "linux-firmware",
+    // both: the initramfs loads the one that fits the CPU
+    "amd-ucode",
+    "intel-ucode",
     "limine",
     "efibootmgr",
     "dosfstools",

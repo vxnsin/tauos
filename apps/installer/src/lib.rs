@@ -3,6 +3,7 @@
 //! plan that passed every check.
 
 mod answers;
+pub mod ask;
 mod disk;
 mod packages;
 mod plan;

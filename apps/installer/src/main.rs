@@ -1,18 +1,19 @@
-// tauos-install: puts TauOS on a disk from a file of answers.
+// tauos-install: puts TauOS on a disk. Asks on the console, or takes the answers from a file.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 use clap::Parser;
+use tauos_install::ask::{Terminal, ask};
 use tauos_install::run::{DryRun, Real, execute};
 use tauos_install::{Answers, Disk, Firmware, Gpu, Plan, System, steps};
 
 #[derive(Parser)]
 #[command(name = "tauos-install", version, about = "Installs TauOS on a disk")]
 struct Cli {
-    /// The answers, as a TOML file
+    /// The answers as a TOML file, instead of being asked
     #[arg(long)]
-    plan: PathBuf,
+    plan: Option<PathBuf>,
     /// Print every command and file instead of running anything
     #[arg(long)]
     dry_run: bool,
@@ -26,16 +27,14 @@ fn fail(message: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
-fn main() {
-    let cli = Cli::parse();
-    let text = std::fs::read_to_string(&cli.plan)
-        .unwrap_or_else(|err| fail(format!("{}: {err}", cli.plan.display())));
-    let answers: Answers = toml::from_str(&text)
-        .unwrap_or_else(|err| fail(format!("{}: {}", cli.plan.display(), err.message())));
+fn from_file(path: &PathBuf, dry_run: bool, uuid: &str) -> Plan {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|err| fail(format!("{}: {err}", path.display())));
+    let answers: Answers =
+        toml::from_str(&text).unwrap_or_else(|err| fail(format!("{}: {}", path.display(), err.message())));
 
     let mut system = System::detect();
     // A dry run on a machine without that disk still shows what would happen
-    if cli.dry_run && !answers.disk.is_empty() && !system.disks.iter().any(|disk| disk.path == answers.disk) {
+    if dry_run && !answers.disk.is_empty() && !system.disks.iter().any(|disk| disk.path == answers.disk) {
         eprintln!(
             "tauos-install: {} is not here, assuming a 256 GiB disk on UEFI for the dry run",
             answers.disk
@@ -50,29 +49,52 @@ fn main() {
             gpu: Gpu::Generic,
         };
     }
+    Plan::new(answers, &system, uuid).unwrap_or_else(|problems| {
+        for problem in &problems {
+            eprintln!("tauos-install: {problem}");
+        }
+        std::process::exit(1)
+    })
+}
+
+/// Asks until the answers make a plan. What was wrong is said, what was right is kept.
+fn from_questions(uuid: &str) -> Plan {
+    let system = System::detect();
+    let mut answers = Answers::default();
+    println!("TauOS installer. Enter takes what is in the brackets, Ctrl+C stops.");
+    loop {
+        answers = ask(&system, &answers, &mut Terminal).unwrap_or_else(|err| fail(err));
+        match Plan::new(answers.clone(), &system, uuid) {
+            Ok(plan) => return plan,
+            Err(problems) => {
+                println!();
+                for problem in &problems {
+                    println!("  {problem}");
+                }
+                println!("Once more.");
+            }
+        }
+    }
+}
+
+fn main() {
+    let cli = Cli::parse();
 
     // The kernel hands out random UUIDs; a dry run elsewhere gets a placeholder
     let uuid = std::fs::read_to_string("/proc/sys/kernel/random/uuid")
         .map(|uuid| uuid.trim().to_string())
         .unwrap_or_else(|_| "00000000-0000-4000-8000-000000000000".to_string());
 
-    let plan = Plan::new(answers, &system, &uuid).unwrap_or_else(|problems| {
-        for problem in &problems {
-            eprintln!("tauos-install: {problem}");
-        }
-        std::process::exit(1)
-    });
+    let plan = match &cli.plan {
+        Some(path) => from_file(path, cli.dry_run, &uuid),
+        None => from_questions(&uuid),
+    };
     let steps = steps(&plan);
-    let gib = plan.disk.bytes >> 30;
 
     if cli.dry_run {
         let mut out = std::io::stdout().lock();
-        let mut titles = Vec::new();
         for step in &steps {
-            titles.push(step.title);
-        }
-        for (step, title) in steps.iter().zip(titles) {
-            let _ = writeln!(out, "{title}");
+            let _ = writeln!(out, "{}", step.title);
             let _ = execute(std::slice::from_ref(step), &mut DryRun(&mut out), |_, _, _| {});
         }
         return;
@@ -80,8 +102,10 @@ fn main() {
 
     if !cli.yes {
         println!(
-            "Everything on {} ({}, {gib} GiB) will be erased.",
-            plan.disk.path, plan.disk.model
+            "\nEverything on {} ({}, {} GiB) will be erased.",
+            plan.disk.path,
+            plan.disk.model,
+            plan.disk.bytes >> 30
         );
         print!("Type the disk's name to go on: ");
         let _ = std::io::stdout().flush();

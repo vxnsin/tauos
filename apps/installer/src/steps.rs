@@ -19,6 +19,37 @@ const SUBVOLUMES: &[(&str, &str)] = &[
 ];
 const BTRFS_OPTIONS: &str = "compress=zstd:3,noatime";
 
+/// Where an installed system gets the TauOS packages from.
+pub const REPOSITORY: &str = "https://github.com/vxnsin/tauos/releases/download/repo";
+
+/// pacman.conf of the installed system: Arch's repositories, multilib for Steam, and ours.
+fn pacman_conf() -> String {
+    format!(
+        "[options]\nHoldPkg = pacman glibc\nArchitecture = auto\nColor\nCheckSpace\nParallelDownloads = 5\n\
+         SigLevel = Required DatabaseOptional\nLocalFileSigLevel = Optional\n\n\
+         [core]\nInclude = /etc/pacman.d/mirrorlist\n\n\
+         [extra]\nInclude = /etc/pacman.d/mirrorlist\n\n\
+         [multilib]\nInclude = /etc/pacman.d/mirrorlist\n\n\
+         [tauos]\nSigLevel = Optional TrustAll\nServer = {REPOSITORY}\n"
+    )
+}
+
+/// greetd asks for the login on the console until tau-greeter draws one. With autologin
+/// the first session after a boot starts without asking.
+fn greetd_conf(plan: &Plan) -> String {
+    let mut conf = String::from(
+        "[terminal]\nvt = 1\n\n[default_session]\n\
+         command = \"tuigreet --time --remember --asterisks --cmd tau-session\"\nuser = \"greeter\"\n",
+    );
+    if plan.autologin {
+        conf.push_str(&format!(
+            "\n[initial_session]\ncommand = \"tau-session\"\nuser = \"{}\"\n",
+            plan.user
+        ));
+    }
+    conf
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
     pub program: String,
@@ -117,6 +148,9 @@ fn cmdline(plan: &Plan) -> String {
     }
     if plan.gpu == Gpu::Nvidia {
         parts.push("nvidia-drm.modeset=1".to_string());
+    }
+    if !plan.kernel_params.is_empty() {
+        parts.push(plan.kernel_params.clone());
     }
     parts.push("quiet".to_string());
     parts.join(" ")
@@ -254,6 +288,10 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
     steps.push(Step {
         title: "Installing packages",
         actions: vec![
+            // pacman checks signatures against the keyring of the system it runs on, and a
+            // live system starts without one
+            run("pacman-key", ["--init"]),
+            run("pacman-key", ["--populate"]),
             Action::Run(Command {
                 program: "pacstrap".to_string(),
                 args: pacstrap,
@@ -281,7 +319,12 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
             write("/etc/hostname", format!("{}\n", plan.hostname)),
             write("/etc/locale.gen", locales),
             write("/etc/locale.conf", format!("LANG={}\n", plan.locale)),
-            write("/etc/vconsole.conf", format!("KEYMAP={}\n", plan.keymap)),
+            // XKBLAYOUT is where systemd keeps the desktop's layout; hypr/init.lua reads it
+            write(
+                "/etc/vconsole.conf",
+                format!("KEYMAP={}\nXKBLAYOUT={}\n", plan.keymap, plan.keyboard),
+            ),
+            write("/etc/pacman.conf", pacman_conf()),
             write(
                 "/etc/systemd/zram-generator.conf",
                 "[zram0]\nzram-size = min(ram, 8192)\ncompression-algorithm = zstd\n",
@@ -391,14 +434,22 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
     steps.push(Step {
         title: "Setting up the desktop",
         actions: vec![
-            Action::Run(Command { program: "arch-chroot".to_string(), args: enable, stdin: None }),
-            // tau-desktop ships the script: it knows how to start a compositor for the greeter
-            write("/etc/greetd/config.toml", "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"tau-greeter-session\"\nuser = \"greeter\"\n"),
+            Action::Run(Command {
+                program: "arch-chroot".to_string(),
+                args: enable,
+                stdin: None,
+            }),
+            write("/etc/greetd/config.toml", greetd_conf(plan)),
             write(
                 &format!("{home}/.config/tau/tau.toml"),
                 format!("theme = \"{}\"\nlayout = \"{}\"\n", plan.theme, plan.layout),
             ),
-            chroot(["chown", "-R", &format!("{0}:{0}", plan.user), &format!("{home}/.config")]),
+            chroot([
+                "chown",
+                "-R",
+                &format!("{0}:{0}", plan.user),
+                &format!("{home}/.config"),
+            ]),
         ],
     });
 
@@ -477,6 +528,9 @@ mod tests {
         assert!(lines.contains(
             &"mount --mkdir -o subvol=@log,compress=zstd:3,noatime /dev/nvme0n1p2 /mnt/var/log".to_string()
         ));
+        let at = |line: &str| lines.iter().position(|l| l.starts_with(line)).unwrap();
+        assert!(at("pacman-key --init") < at("pacman-key --populate"));
+        assert!(at("pacman-key --populate") < at("pacstrap -K /mnt base"));
         assert!(lines.contains(&"genfstab -U /mnt > /mnt/etc/fstab".to_string()));
         assert!(lines.contains(
             &"arch-chroot /mnt ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime".to_string()
@@ -492,7 +546,7 @@ mod tests {
         assert!(
             !lines
                 .iter()
-                .any(|line| line.contains("cryptsetup") || line.contains("mkinitcpio"))
+                .any(|line| line.contains("cryptsetup") || line.contains("mkinitcpio -P"))
         );
     }
 
@@ -575,11 +629,57 @@ mod tests {
         );
     }
 
+    fn written(plan: &Plan, path: &str) -> String {
+        steps(plan)
+            .iter()
+            .flat_map(|step| &step.actions)
+            .find_map(|action| match action {
+                Action::Write {
+                    path: at, content, ..
+                } if at == path => Some(content.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{path} is not written"))
+    }
+
+    #[test]
+    fn the_installed_system_knows_its_repositories_and_keyboard() {
+        let german = Answers {
+            keymap: "de-latin1".into(),
+            ..answers()
+        };
+        let plan = plan(german, &system());
+        let pacman = written(&plan, "/mnt/etc/pacman.conf");
+        for section in ["[core]", "[extra]", "[multilib]", "[tauos]"] {
+            assert!(pacman.contains(section), "{section} is missing");
+        }
+        assert!(pacman.ends_with(&format!("Server = {REPOSITORY}\n")));
+        assert_eq!(
+            written(&plan, "/mnt/etc/vconsole.conf"),
+            "KEYMAP=de-latin1\nXKBLAYOUT=de\n"
+        );
+    }
+
+    #[test]
+    fn the_login() {
+        let asked = written(&plan(answers(), &system()), "/mnt/etc/greetd/config.toml");
+        assert!(asked.contains("--cmd tau-session"));
+        assert!(!asked.contains("initial_session"));
+
+        let auto = Answers {
+            autologin: true,
+            ..answers()
+        };
+        let straight_in = written(&plan(auto, &system()), "/mnt/etc/greetd/config.toml");
+        assert!(straight_in.ends_with("[initial_session]\ncommand = \"tau-session\"\nuser = \"luis\"\n"));
+    }
+
     #[test]
     fn the_boot_entry() {
         let plan = plan(
             Answers {
                 kernel: "linux-tau".into(),
+                kernel_params: "console=ttyS0".into(),
                 gpu: Some(Gpu::Nvidia),
                 filesystem: Filesystem::Ext4,
                 ..answers()
@@ -596,7 +696,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             entry,
-            "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-linux-tau\n    cmdline: root=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 rw nvidia-drm.modeset=1 quiet\n    module_path: boot():/initramfs-linux-tau.img\n"
+            "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-linux-tau\n    cmdline: root=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 rw nvidia-drm.modeset=1 console=ttyS0 quiet\n    module_path: boot():/initramfs-linux-tau.img\n"
         );
     }
 

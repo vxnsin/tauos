@@ -106,6 +106,15 @@ fn gpu_of(vendors: &[u16]) -> Gpu {
     }
 }
 
+/// The xkb layout that goes with a console keymap: `de-latin1` types `de`. Britain is the
+/// one place where the two disagree on the name.
+fn keyboard_of(keymap: &str) -> String {
+    match keymap.split(['-', '_']).next().unwrap_or_default() {
+        "uk" => "gb".to_string(),
+        name => name.to_string(),
+    }
+}
+
 /// Something in the answers that an install cannot go ahead with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -118,8 +127,10 @@ pub enum Problem {
     Passphrase,
     Locale,
     Keymap,
+    Keyboard,
     Timezone,
     Kernel,
+    KernelParams,
     Layout,
     Theme,
 }
@@ -144,8 +155,10 @@ impl fmt::Display for Problem {
             Problem::Passphrase => write!(f, "the encryption passphrase is empty"),
             Problem::Locale => write!(f, "locale: like en_US.UTF-8"),
             Problem::Keymap => write!(f, "keymap: like us or de-latin1"),
+            Problem::Keyboard => write!(f, "keyboard: an xkb layout like us or de"),
             Problem::Timezone => write!(f, "timezone: like Europe/Berlin"),
             Problem::Kernel => write!(f, "kernel: a package name starting with linux"),
+            Problem::KernelParams => write!(f, "kernel-params: plain text on one line"),
             Problem::Layout => write!(f, "layout: tile, canvas or desk"),
             Problem::Theme => write!(f, "theme: a theme id like nebula"),
         }
@@ -173,9 +186,13 @@ pub struct Plan {
     pub password: String,
     pub locale: String,
     pub keymap: String,
+    /// The xkb layout the desktop types with.
+    pub keyboard: String,
     pub timezone: String,
     pub gpu: Gpu,
     pub kernel: String,
+    pub kernel_params: String,
+    pub autologin: bool,
     pub layout: String,
     pub theme: String,
     pub games: bool,
@@ -249,6 +266,14 @@ impl Plan {
         if !word(&answers.keymap, "-_") {
             problems.push(Problem::Keymap);
         }
+        // Derived from the keymap unless given; a bad keymap is reported once, as the keymap
+        let keyboard = answers
+            .keyboard
+            .clone()
+            .unwrap_or_else(|| keyboard_of(&answers.keymap));
+        if answers.keyboard.is_some() && !word(&keyboard, "-_") {
+            problems.push(Problem::Keyboard);
+        }
         // A path under /usr/share/zoneinfo that cannot climb out of it
         let timezone = &answers.timezone;
         let timezone_ok = !timezone.is_empty()
@@ -263,6 +288,14 @@ impl Plan {
         }
         if !word(&answers.kernel, "-") || !answers.kernel.starts_with("linux") {
             problems.push(Problem::Kernel);
+        }
+        // They end up on one line of the bootloader's config
+        if !answers
+            .kernel_params
+            .chars()
+            .all(|c| c.is_ascii_graphic() || c == ' ')
+        {
+            problems.push(Problem::KernelParams);
         }
         if !["tile", "canvas", "desk"].contains(&answers.layout.as_str()) {
             problems.push(Problem::Layout);
@@ -293,9 +326,12 @@ impl Plan {
             password: answers.password,
             locale: answers.locale,
             keymap: answers.keymap,
+            keyboard,
             timezone: answers.timezone,
             gpu: answers.gpu.unwrap_or(system.gpu),
             kernel: answers.kernel,
+            kernel_params: answers.kernel_params.trim().to_string(),
+            autologin: answers.autologin,
             layout: answers.layout,
             theme: answers.theme,
             games: answers.games,
@@ -377,6 +413,42 @@ pub(crate) mod tests {
         assert_eq!(
             problems[0].to_string(),
             "/dev/sdz is not a disk here, there is /dev/nvme0n1, /dev/sda"
+        );
+    }
+
+    #[test]
+    fn the_keyboard_follows_the_keymap_unless_given() {
+        let keyboard = |keymap: &str, keyboard: Option<&str>| {
+            let answers = Answers {
+                keymap: keymap.into(),
+                keyboard: keyboard.map(str::to_string),
+                ..answers()
+            };
+            Plan::new(answers, &system(), UUID).map(|plan| plan.keyboard)
+        };
+        assert_eq!(keyboard("us", None).unwrap(), "us");
+        assert_eq!(keyboard("de-latin1", None).unwrap(), "de");
+        assert_eq!(keyboard("uk", None).unwrap(), "gb");
+        assert_eq!(keyboard("us", Some("ch")).unwrap(), "ch");
+        assert_eq!(keyboard("us", Some("c h")).unwrap_err(), [Problem::Keyboard]);
+    }
+
+    #[test]
+    fn kernel_params_stay_on_one_line() {
+        let with = |params: &str| {
+            let answers = Answers {
+                kernel_params: params.into(),
+                ..answers()
+            };
+            Plan::new(answers, &system(), UUID).map(|plan| plan.kernel_params)
+        };
+        assert_eq!(
+            with(" console=ttyS0 nomodeset ").unwrap(),
+            "console=ttyS0 nomodeset"
+        );
+        assert_eq!(
+            with("quiet\nprotocol: chainload").unwrap_err(),
+            [Problem::KernelParams]
         );
     }
 
