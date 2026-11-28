@@ -2,6 +2,8 @@
 name = "tau-session"
 version.workspace = true
 edition.workspace = true
-description = "Starts and watches the session"
+description = "Gets a user's config ready and starts Hyprland"
 
 [dependencies]
+tau-config = { path = "../config" }
+tau-theme = { path = "../theme" }

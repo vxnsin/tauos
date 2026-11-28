@@ -39,14 +39,8 @@ pub fn theme_set(paths: &Paths, id: &str, out: &mut impl Write) -> Result {
         Theme::find(&dirs, id).map_err(|err| format!("{err}\nthemes: {}", Theme::list(&dirs).join(", ")))?;
     let settings = Settings::load(&paths.settings()).map_err(text)?;
 
-    let mut palette = theme.palette();
-    palette.insert("fonts.ui".to_string(), settings.fonts.ui);
-    palette.insert("fonts.mono".to_string(), settings.fonts.mono);
-    palette.insert("fonts.icons".to_string(), settings.fonts.icons);
-    palette.insert("home".to_string(), paths.home.display().to_string());
-
     // The files first: when a template is broken the setting stays what it was
-    let written = tau_theme::apply(&palette, &paths.template_dirs(), &paths.home).map_err(text)?;
+    let written = tau_theme::apply_to_home(&theme, &settings, paths).map_err(text)?;
     Settings::set(&paths.settings(), "theme", id).map_err(text)?;
 
     tell_daemon(DaemonCall::SetTheme(id.to_string()))?;

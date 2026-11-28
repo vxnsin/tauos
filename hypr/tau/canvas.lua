@@ -1,5 +1,5 @@
 -- The canvas layout for Hyprland: windows float, and the keys send the view somewhere.
--- Load it from hyprland.lua with require("tau/canvas"). The work is done by tau-canvas;
+-- Load it with require("/usr/share/tau/hypr/tau/canvas"). The work is done by tau-canvas;
 -- this file only makes windows float and binds the keys.
 -- Not tried on a real session yet.
 

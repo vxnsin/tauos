@@ -1,0 +1,5 @@
+# Your Alacritty config. The import brings in the colors and the font of the TauOS theme;
+# whatever you set below it wins. TauOS never writes to this file again.
+
+[general]
+import = ["~/.config/alacritty/tau.toml"]
