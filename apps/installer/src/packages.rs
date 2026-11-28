@@ -48,7 +48,9 @@ fn gpu(gpu: Gpu, games: bool) -> Vec<&'static str> {
             &["lib32-mesa", "lib32-vulkan-intel"],
         ),
         Gpu::Nvidia => (&["nvidia-open-dkms", "nvidia-utils"], &["lib32-nvidia-utils"]),
-        Gpu::Generic => (&["mesa"], &["lib32-mesa"]),
+        // Vulkan drawn by the CPU. Without a Vulkan driver named here pacman picks one for
+        // Steam by itself, and it picks NVIDIA's.
+        Gpu::Generic => (&["mesa", "vulkan-swrast"], &["lib32-mesa", "lib32-vulkan-swrast"]),
     };
     // The 32-bit halves are only there for Steam and Proton
     let mut packages = native.to_vec();
@@ -79,10 +81,73 @@ pub fn packages(plan: &Plan) -> Vec<String> {
     if plan.games {
         list.extend(GAMES);
     }
+    list.extend(plan.terminal.packages);
+    if let Some(browser) = plan.browser {
+        list.extend(browser.packages);
+    }
+    for program in &plan.programs {
+        list.extend(program.packages);
+    }
 
     let mut seen = std::collections::BTreeSet::new();
     list.into_iter()
         .filter(|name| seen.insert(*name))
         .map(str::to_string)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Answers;
+    use crate::plan::tests::{UUID, answers, system};
+
+    fn for_gpu(gpu: Gpu, games: bool) -> Vec<String> {
+        let answers = Answers {
+            gpu: Some(gpu),
+            games,
+            ..answers()
+        };
+        packages(&Plan::new(answers, &system(), UUID).unwrap())
+    }
+
+    #[test]
+    fn every_gpu_names_its_vulkan_driver_so_pacman_does_not_pick_one() {
+        let has = |list: &[String], name: &str| list.iter().any(|package| package == name);
+
+        let generic = for_gpu(Gpu::Generic, true);
+        assert!(has(&generic, "vulkan-swrast") && has(&generic, "lib32-vulkan-swrast"));
+        for gpu in [Gpu::Generic, Gpu::Amd, Gpu::Intel] {
+            let list = for_gpu(gpu, true);
+            assert!(!list.iter().any(|package| package.contains("nvidia")), "{gpu:?}");
+            assert!(
+                list.iter().any(|package| package.starts_with("lib32-vulkan-")),
+                "{gpu:?}"
+            );
+        }
+        assert!(has(&for_gpu(Gpu::Nvidia, true), "lib32-nvidia-utils"));
+        // what was picked comes along, and only that
+        let picked = packages(
+            &Plan::new(
+                Answers {
+                    terminal: "kitty".into(),
+                    browser: "none".into(),
+                    programs: vec!["discord".into(), "spotify".into(), "discord".into()],
+                    ..answers()
+                },
+                &system(),
+                UUID,
+            )
+            .unwrap(),
+        );
+        assert!(has(&picked, "kitty") && has(&picked, "discord") && has(&picked, "spotify-launcher"));
+        assert!(!has(&picked, "alacritty") && !has(&picked, "firefox"));
+        assert!(has(&generic, "alacritty") && has(&generic, "firefox"));
+        // the 32-bit halves are for Steam only
+        assert!(
+            !for_gpu(Gpu::Generic, false)
+                .iter()
+                .any(|package| package.starts_with("lib32-"))
+        );
+    }
 }

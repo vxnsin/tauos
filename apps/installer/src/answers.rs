@@ -29,7 +29,16 @@ pub struct Answers {
     pub autologin: bool,
     pub layout: String,
     pub theme: String,
+    /// Four colors picked by hand. With them the theme is one made from them, whatever
+    /// `theme` says.
+    pub colors: Option<tau_theme::Picks>,
     pub games: bool,
+    /// What Super+Return opens: `alacritty`, `kitty` or `ghostty`.
+    pub terminal: String,
+    /// `firefox`, `chromium`, `vivaldi`, `librewolf`, or `none`.
+    pub browser: String,
+    /// More programs, by the ids the catalog has for them, like `discord`.
+    pub programs: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +78,11 @@ impl Default for Answers {
             autologin: false,
             layout: "tile".to_string(),
             theme: "nebula".to_string(),
+            colors: None,
             games: true,
+            terminal: "alacritty".to_string(),
+            browser: "firefox".to_string(),
+            programs: Vec::new(),
         }
     }
 }

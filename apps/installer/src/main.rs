@@ -45,6 +45,7 @@ fn from_file(path: &PathBuf, dry_run: bool, uuid: &str) -> Plan {
                 path: answers.disk.clone(),
                 bytes: 256 << 30,
                 model: "assumed".into(),
+                ..Disk::default()
             }],
             gpu: Gpu::Generic,
         };

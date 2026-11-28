@@ -4,6 +4,7 @@
 
 mod answers;
 pub mod ask;
+pub mod catalog;
 mod disk;
 mod packages;
 mod plan;
@@ -12,5 +13,5 @@ mod steps;
 
 pub use answers::{Answers, Filesystem, Gpu};
 pub use disk::partition;
-pub use plan::{Disk, Firmware, Plan, Problem, System};
+pub use plan::{Disk, DiskKind, Firmware, Plan, Problem, System};
 pub use steps::{Action, Command, Step, steps};

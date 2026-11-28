@@ -431,28 +431,38 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
     let mut enable = vec![TARGET.to_string()];
     enable.extend(services.iter().map(|s| s.to_string()));
     let home = format!("/home/{}", plan.user);
+    let mut desktop = vec![
+        Action::Run(Command {
+            program: "arch-chroot".to_string(),
+            args: enable,
+            stdin: None,
+        }),
+        write("/etc/greetd/config.toml", greetd_conf(plan)),
+        write(
+            &format!("{home}/.config/tau/tau.toml"),
+            format!(
+                "theme = \"{}\"\nlayout = \"{}\"\nterminal = \"{}\"\n",
+                plan.theme, plan.layout, plan.terminal.id
+            ),
+        ),
+    ];
+    // colors picked by hand become a theme of the user's own, next to the shipped ones
+    if let Some(picks) = &plan.colors {
+        desktop.push(write(
+            &format!("{home}/.config/tau/themes/{}.json", tau_theme::Theme::CUSTOM),
+            tau_theme::Theme::custom(picks).to_json(),
+        ));
+    }
+    desktop.push(chroot([
+        "chown",
+        "-R",
+        &format!("{0}:{0}", plan.user),
+        &format!("{home}/.config"),
+    ]));
     steps.push(Step {
         title: "Setting up the desktop",
-        actions: vec![
-            Action::Run(Command {
-                program: "arch-chroot".to_string(),
-                args: enable,
-                stdin: None,
-            }),
-            write("/etc/greetd/config.toml", greetd_conf(plan)),
-            write(
-                &format!("{home}/.config/tau/tau.toml"),
-                format!("theme = \"{}\"\nlayout = \"{}\"\n", plan.theme, plan.layout),
-            ),
-            chroot([
-                "chown",
-                "-R",
-                &format!("{0}:{0}", plan.user),
-                &format!("{home}/.config"),
-            ]),
-        ],
+        actions: desktop,
     });
-
     if btrfs {
         steps.push(Step {
             title: "Taking the first snapshot",
@@ -471,7 +481,17 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         });
     }
 
-    let mut finish = vec![run("umount", ["-R", TARGET])];
+    // The keyring pacstrap made for the new system has an agent of its own, which runs on
+    // the live system with its files in the target, and has to go before the target can.
+    // Even then the target may stay busy for a moment (seen in the VM), so the unmount is
+    // tried a few times.
+    let keyring = format!("{TARGET}/etc/pacman.d/gnupg");
+    let unmount = format!("for try in 1 2 3 4 5; do umount -R {TARGET} && exit 0; sleep 2; done; exit 1");
+    let mut finish = vec![
+        run("gpgconf", ["--homedir", &keyring, "--kill", "all"]),
+        run("sync", [] as [&str; 0]),
+        run("sh", ["-c", &unmount]),
+    ];
     if plan.encryption.is_some() {
         finish.push(run("cryptsetup", ["close", "root"]));
     }
@@ -542,7 +562,8 @@ mod tests {
                 &"arch-chroot /mnt snapper --no-dbus -c root create -d 'fresh install'".to_string()
             )
         );
-        assert_eq!(lines.last().unwrap(), "umount -R /mnt");
+        assert!(lines.last().unwrap().contains("umount -R /mnt && exit 0"));
+        assert!(lines.contains(&"gpgconf --homedir /mnt/etc/pacman.d/gnupg --kill all".to_string()));
         assert!(
             !lines
                 .iter()
@@ -572,7 +593,8 @@ mod tests {
             assert!(at("mount --mkdir /dev/nvme0n1p1 /mnt/boot") < at("pacstrap"));
             assert!(at("pacstrap") < at("genfstab"));
             assert!(at("genfstab") < at("arch-chroot"));
-            assert!(at("write /mnt/boot/limine.conf") < at("umount -R"));
+            assert!(at("write /mnt/boot/limine.conf") < at("gpgconf --homedir /mnt"));
+            assert!(at("gpgconf --homedir /mnt") < at("sh -c 'for try"));
         }
     }
 
@@ -723,6 +745,43 @@ mod tests {
                 .any(|line| line.contains("btrfs") || line.contains("snapper"))
         );
         assert!(!lines.iter().any(|line| line.starts_with("efibootmgr")));
+    }
+
+    #[test]
+    fn picked_colors_become_a_theme_of_the_users_own() {
+        let written = |answers: Answers| -> Vec<(String, String)> {
+            steps(&plan(answers, &system()))
+                .into_iter()
+                .flat_map(|step| step.actions)
+                .filter_map(|action| match action {
+                    Action::Write { path, content, .. } => Some((path, content)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let find = |files: &[(String, String)], end: &str| {
+            files
+                .iter()
+                .find(|(path, _)| path.ends_with(end))
+                .map(|(_, content)| content.clone())
+        };
+
+        let plain = written(answers());
+        assert!(find(&plain, "tau.toml").unwrap().contains("theme = \"nebula\""));
+        assert_eq!(find(&plain, "themes/custom.json"), None);
+
+        let picks = tau_theme::Picks {
+            primary: "#12abef".parse().unwrap(),
+            ..tau_theme::Picks::default()
+        };
+        let own = written(Answers {
+            colors: Some(picks),
+            ..answers()
+        });
+        assert!(find(&own, "tau.toml").unwrap().contains("theme = \"custom\""));
+        let file = find(&own, "/mnt/home/luis/.config/tau/themes/custom.json").unwrap();
+        let theme = tau_theme::Theme::from_json("custom", &file).unwrap();
+        assert_eq!(theme.colors.primary, picks.primary);
     }
 
     #[test]

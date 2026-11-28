@@ -1,6 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
+use crate::catalog::{self, Program};
 use crate::{Answers, Filesystem, Gpu, partition};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -13,11 +14,27 @@ pub enum Firmware {
     Bios,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a disk is, as far as someone picking one cares.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiskKind {
+    /// No moving parts: an NVMe or SATA SSD.
+    #[default]
+    Ssd,
+    HardDisk,
+    /// Plugged in from outside: a stick, a card, a USB disk.
+    Removable,
+    /// The disk of a virtual machine, which is whatever the host makes of it.
+    Virtual,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Disk {
     pub path: String,
     pub bytes: u64,
     pub model: String,
+    pub kind: DiskKind,
+    /// How many partitions are on it now. None means it is empty.
+    pub partitions: u32,
 }
 
 /// The machine being installed on, as far as the plan depends on it.
@@ -59,17 +76,53 @@ impl System {
             names
         };
 
+        // The disk the live system was started from must never be offered: archiso mounts
+        // it at /run/archiso/bootmnt, as the disk itself or as one of its partitions.
+        let started_from: Option<String> = std::fs::read_to_string(root.join("proc/mounts"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split(' ');
+                let device = fields.next()?;
+                (fields.next()? == "/run/archiso/bootmnt")
+                    .then(|| device.trim_start_matches("/dev/").to_string())
+            })
+            .next();
+        let is_started_from = |disk: &str| {
+            started_from
+                .as_deref()
+                .is_some_and(|device| device == disk || sys.join("block").join(disk).join(device).is_dir())
+        };
+
         // Whole disks only: no loop devices, ram disks, optical drives or device-mapper nodes
         let skip = ["loop", "ram", "zram", "sr", "dm-", "fd", "md"];
         let disks = names(sys.join("block"))
             .into_iter()
             .filter(|name| !skip.iter().any(|prefix| name.starts_with(prefix)))
+            .filter(|name| !is_started_from(name))
             .filter_map(|name| {
-                let sectors: u64 = read(sys.join("block").join(&name).join("size")).parse().ok()?;
+                let disk = sys.join("block").join(&name);
+                let sectors: u64 = read(disk.join("size")).parse().ok()?;
+                let kind = if name.starts_with("vd") || name.starts_with("xvd") {
+                    DiskKind::Virtual
+                } else if read(disk.join("removable")) == "1" {
+                    DiskKind::Removable
+                } else if read(disk.join("queue/rotational")) == "1" {
+                    DiskKind::HardDisk
+                } else {
+                    DiskKind::Ssd
+                };
+                // a partition is a folder in the disk's own that has a file named partition
+                let partitions = names(disk.clone())
+                    .iter()
+                    .filter(|entry| disk.join(entry).join("partition").is_file())
+                    .count() as u32;
                 (sectors > 0).then(|| Disk {
                     path: format!("/dev/{name}"),
                     bytes: sectors * 512,
-                    model: read(sys.join("block").join(&name).join("device/model")),
+                    model: read(disk.join("device/model")),
+                    kind,
+                    partitions,
                 })
             })
             .collect();
@@ -119,8 +172,14 @@ fn keyboard_of(keymap: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoDisk,
-    UnknownDisk { disk: String, there: Vec<String> },
-    DiskTooSmall { disk: String, gib: u64 },
+    UnknownDisk {
+        disk: String,
+        there: Vec<String>,
+    },
+    DiskTooSmall {
+        disk: String,
+        gib: u64,
+    },
     Hostname,
     User,
     Password,
@@ -133,6 +192,10 @@ pub enum Problem {
     KernelParams,
     Layout,
     Theme,
+    Terminal,
+    Browser,
+    /// A program the catalog does not have.
+    Program(String),
 }
 
 impl fmt::Display for Problem {
@@ -161,6 +224,9 @@ impl fmt::Display for Problem {
             Problem::KernelParams => write!(f, "kernel-params: plain text on one line"),
             Problem::Layout => write!(f, "layout: tile, canvas or desk"),
             Problem::Theme => write!(f, "theme: a theme id like nebula"),
+            Problem::Terminal => write!(f, "terminal: alacritty, kitty or ghostty"),
+            Problem::Browser => write!(f, "browser: firefox, chromium, vivaldi, librewolf or none"),
+            Problem::Program(id) => write!(f, "programs: there is no {id}"),
         }
     }
 }
@@ -194,8 +260,15 @@ pub struct Plan {
     pub kernel_params: String,
     pub autologin: bool,
     pub layout: String,
+    /// `custom` when the colors were picked by hand.
     pub theme: String,
+    /// The picked colors the theme `custom` is made from.
+    pub colors: Option<tau_theme::Picks>,
     pub games: bool,
+    pub terminal: &'static Program,
+    pub browser: Option<&'static Program>,
+    /// More programs, each once, in the order they were named.
+    pub programs: Vec<&'static Program>,
 }
 
 impl Plan {
@@ -304,7 +377,24 @@ impl Plan {
             problems.push(Problem::Theme);
         }
 
-        let Some(disk) = disk.filter(|_| problems.is_empty()) else {
+        let terminal = catalog::terminal(&answers.terminal);
+        if terminal.is_none() {
+            problems.push(Problem::Terminal);
+        }
+        let browser = catalog::browser(&answers.browser);
+        if browser.is_none() && answers.browser != catalog::NO_BROWSER {
+            problems.push(Problem::Browser);
+        }
+        let mut programs: Vec<&'static Program> = Vec::new();
+        for id in &answers.programs {
+            match catalog::extra(id) {
+                Some(program) if !programs.contains(&program) => programs.push(program),
+                Some(_) => {}
+                None => problems.push(Problem::Program(id.clone())),
+            }
+        }
+
+        let (Some(disk), Some(terminal)) = (disk.filter(|_| problems.is_empty()), terminal) else {
             return Err(problems);
         };
         let root = partition(&disk.path, 2);
@@ -333,8 +423,16 @@ impl Plan {
             kernel_params: answers.kernel_params.trim().to_string(),
             autologin: answers.autologin,
             layout: answers.layout,
-            theme: answers.theme,
+            theme: if answers.colors.is_some() {
+                tau_theme::Theme::CUSTOM.to_string()
+            } else {
+                answers.theme
+            },
+            colors: answers.colors,
             games: answers.games,
+            terminal,
+            browser,
+            programs,
         })
     }
 }
@@ -353,11 +451,14 @@ pub(crate) mod tests {
                     path: "/dev/nvme0n1".into(),
                     bytes: 1000 * GIB,
                     model: "Samsung SSD 990".into(),
+                    ..Disk::default()
                 },
                 Disk {
                     path: "/dev/sda".into(),
                     bytes: 8 * GIB,
                     model: "USB stick".into(),
+                    kind: DiskKind::Removable,
+                    partitions: 1,
                 },
             ],
             gpu: Gpu::Amd,
@@ -560,9 +661,25 @@ pub(crate) mod tests {
         std::fs::create_dir_all(root.join("sys/firmware/efi")).unwrap();
         write("sys/block/nvme0n1/size", "1953525168\n");
         write("sys/block/nvme0n1/device/model", "Samsung SSD 990 PRO 1TB  \n");
+        write("sys/block/nvme0n1/queue/rotational", "0\n");
+        write("sys/block/nvme0n1/nvme0n1p1/partition", "1\n");
+        write("sys/block/nvme0n1/nvme0n1p2/partition", "2\n");
+        write("sys/block/sda/size", "976773168\n");
+        write("sys/block/sda/queue/rotational", "1\n");
+        write("sys/block/sdd/size", "30000000\n");
+        write("sys/block/sdd/removable", "1\n");
+        write("sys/block/vda/size", "67108864\n");
+        write("sys/block/vda/queue/rotational", "1\n");
         write("sys/block/loop0/size", "2048\n");
         write("sys/block/zram0/size", "16777216\n");
         write("sys/block/sdb/size", "0\n");
+        // the stick the live system runs from, mounted by its first partition
+        write("sys/block/sdc/size", "121077760\n");
+        write("sys/block/sdc/sdc1/size", "2097152\n");
+        write(
+            "proc/mounts",
+            "/dev/nvme0n1p2 /mnt btrfs rw 0 0\n/dev/sdc1 /run/archiso/bootmnt iso9660 ro 0 0\n",
+        );
         write("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n");
         write("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n");
         write("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n");
@@ -573,12 +690,29 @@ pub(crate) mod tests {
         let system = System::detect_in(&root);
         assert_eq!(system.firmware, Firmware::Uefi);
         assert_eq!(
-            system.disks,
-            [Disk {
+            system.disks[0],
+            Disk {
                 path: "/dev/nvme0n1".into(),
                 bytes: 1953525168 * 512,
-                model: "Samsung SSD 990 PRO 1TB".into()
-            }]
+                model: "Samsung SSD 990 PRO 1TB".into(),
+                kind: DiskKind::Ssd,
+                partitions: 2,
+            }
+        );
+        let kinds: Vec<(&str, DiskKind, u32)> = system
+            .disks
+            .iter()
+            .map(|disk| (disk.path.as_str(), disk.kind, disk.partitions))
+            .collect();
+        // the stick the live system runs from, sdc, is not among them
+        assert_eq!(
+            kinds,
+            [
+                ("/dev/nvme0n1", DiskKind::Ssd, 2),
+                ("/dev/sda", DiskKind::HardDisk, 0),
+                ("/dev/sdd", DiskKind::Removable, 0),
+                ("/dev/vda", DiskKind::Virtual, 0),
+            ]
         );
         // the AMD device is a sound card, not a GPU
         assert_eq!(system.gpu, Gpu::Nvidia);

@@ -8,3 +8,4 @@ description = "The installer"
 clap.workspace = true
 serde.workspace = true
 toml.workspace = true
+tau-theme = { path = "../../crates/theme" }
