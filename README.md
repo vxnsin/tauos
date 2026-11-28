@@ -10,8 +10,8 @@
 TauOS is based on Arch Linux and Hyprland. The desktop, the apps and the installer are
 written from scratch in Rust.
 
-> Early. The parts without a window work and are tested: themes, settings, the `tau`
-> command, the daemon, the installer's dry run. Nothing draws yet.
+> Early. The ISO installs TauOS, and the installed system boots into Hyprland with a
+> terminal. The desktop's own parts do not draw yet.
 
 ## Planned
 
@@ -32,5 +32,7 @@ Try it without installing anything:
 
 ```bash
 TAU_DATA_DIR=. cargo run -p tau-cli -- theme list
-cargo run -p tauos-install -- --plan answers.toml --dry-run
+cargo run -p tauos-install -- --plan distro/test/plan.toml --dry-run
 ```
+
+Packages, the ISO and the VM test are built by `tauos-forge`, see [distro](distro/README.md).

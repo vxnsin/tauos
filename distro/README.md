@@ -4,10 +4,23 @@
 |---|---|
 | packages.toml | how the workspace is split into packages |
 | packages/ | the PKGBUILDs. `tau/PKGBUILD` is written by forge |
-| profile/packages.x86_64 | what is on the ISO |
-| forge/ | `tauos-forge`: writes the PKGBUILD and checks that nothing is left out |
+| profile/ | the archiso profile of the installer ISO |
+| test/plan.toml | what the VM test installs |
+| forge/ | `tauos-forge`: packages, repository, ISO, VM test |
+
+On any machine:
 
 ```bash
 cargo run -p tauos-forge -- check
 cargo run -p tauos-forge -- pkgbuild
+```
+
+On Arch, with `rust`, `archiso` and `qemu-base`, `edk2-ovmf`, `mtools` for the last two:
+
+```bash
+tauos-forge repo                 # every package into distro/out/repo, not as root
+sudo tauos-forge profile
+sudo tauos-forge iso             # distro/out/iso/tauos-*.iso
+tauos-forge vm install distro/out/iso/tauos-*.iso --plan distro/test/plan.toml
+tauos-forge vm boot --user tester --password tester
 ```

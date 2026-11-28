@@ -1,0 +1,8 @@
+# What `tauos-forge vm install` puts on the test machine. /dev/vda is the first disk QEMU
+# gives it, and the serial console is how the test gets in.
+disk = "/dev/vda"
+user = "tester"
+password = "tester"
+autologin = true
+gpu = "generic"
+kernel-params = "console=ttyS0,115200"

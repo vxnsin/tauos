@@ -11,9 +11,9 @@ skip = ["tauos-forge"]
 [package.tau-desktop]
 description = "The TauOS desktop: shell, daemon, login screen and the tau command"
 bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
-share = ["themes", "templates", "hypr"]
+share = ["themes", "templates", "hypr", "skel"]
 depends = [
-    "hyprland", "greetd", "pipewire", "wireplumber", "networkmanager", "bluez", "upower",
+    "hyprland", "greetd", "greetd-tuigreet", "alacritty", "pipewire", "wireplumber", "networkmanager", "bluez", "upower",
     "power-profiles-daemon", "ttf-rubik-vf", "ttf-material-symbols-variable", "ttf-jetbrains-mono",
 ]
 
@@ -30,4 +30,7 @@ depends = ["tau-desktop"]
 [package.tauos-install]
 description = "The TauOS installer"
 bins = ["tauos-install"]
-depends = ["arch-install-scripts", "gptfdisk", "dosfstools", "btrfs-progs", "e2fsprogs", "cryptsetup", "parted"]
+depends = [
+    "arch-install-scripts", "gptfdisk", "dosfstools", "btrfs-progs", "e2fsprogs", "cryptsetup", "parted",
+    "efibootmgr",
+]

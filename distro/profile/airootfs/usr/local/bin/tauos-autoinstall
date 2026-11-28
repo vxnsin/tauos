@@ -1,0 +1,12 @@
+#!/bin/sh
+# Installs from plan.toml on a disk labelled TAUPLAN, says how it went and powers off.
+# Only runs when the kernel command line has tauos.autoinstall.
+
+mkdir -p /run/tauplan
+if mount -o ro /dev/disk/by-label/TAUPLAN /run/tauplan &&
+    tauos-install --plan /run/tauplan/plan.toml --yes; then
+    echo "tauos-autoinstall: done"
+else
+    echo "tauos-autoinstall: failed"
+fi
+systemctl poweroff

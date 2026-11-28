@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use tauos_forge::{Manifest, check, pkgbuild, workspace};
+use tauos_forge::{Manifest, build, check, pkgbuild, vm, workspace};
 
 #[derive(Parser)]
 #[command(name = "tauos-forge", version, about = "Packages TauOS")]
@@ -18,6 +18,37 @@ enum Command {
     Check,
     /// Write distro/packages/tau/PKGBUILD from distro/packages.toml
     Pkgbuild,
+    /// Build every package into distro/out/repo. Needs Arch, and not root
+    Repo,
+    /// Write the archiso profile into distro/out/profile
+    Profile,
+    /// Build the ISO from the profile. Needs Arch and root
+    Iso,
+    /// Try an ISO in QEMU
+    Vm {
+        #[command(subcommand)]
+        action: Vm,
+    },
+}
+
+#[derive(Subcommand)]
+enum Vm {
+    /// Install from the ISO onto an empty disk, unattended
+    Install {
+        iso: PathBuf,
+        /// The answers for the installer, with disk = "/dev/vda"
+        #[arg(long)]
+        plan: PathBuf,
+    },
+    /// Boot the ISO through its own boot menu and take a picture of the screen
+    Live { iso: PathBuf },
+    /// Boot the installed disk, log in and check that the desktop runs
+    Boot {
+        #[arg(long)]
+        user: String,
+        #[arg(long)]
+        password: String,
+    },
 }
 
 fn fail(message: impl std::fmt::Display) -> ! {
@@ -60,6 +91,39 @@ fn main() {
                 workspace.bins.len(),
                 manifest.package.len()
             );
+        }
+        Command::Repo => {
+            let packages = build::repository(&repo, &workspace.version).unwrap_or_else(|err| fail(err));
+            println!("packages in {}", packages.display());
+        }
+        Command::Profile => {
+            let packages = build::out(&repo).join("repo");
+            let profile = build::profile(&repo, &packages).unwrap_or_else(|err| fail(err));
+            println!("wrote {}", profile.display());
+        }
+        Command::Iso => {
+            let iso = build::iso(&repo).unwrap_or_else(|err| fail(err));
+            println!("{}", iso.display());
+        }
+        Command::Vm { action } => {
+            let dir = build::out(&repo).join("vm");
+            match action {
+                Vm::Install { iso, plan } => {
+                    let disk = vm::install(&iso, &plan, &dir).unwrap_or_else(|err| fail(err));
+                    println!("installed on {}", disk.display());
+                }
+                Vm::Live { iso } => {
+                    let picture = vm::live(&iso, &dir).unwrap_or_else(|err| fail(err));
+                    println!("{}", picture.display());
+                }
+                Vm::Boot { user, password } => {
+                    let failed = vm::boot(&dir, &user, &password).unwrap_or_else(|err| fail(err));
+                    if !failed.is_empty() {
+                        fail(format!("not right: {}", failed.join(", ")));
+                    }
+                    println!("the desktop runs");
+                }
+            }
         }
         Command::Pkgbuild => {
             std::fs::write(&target, pkgbuild(&workspace, &manifest)).unwrap_or_else(|err| fail(err));

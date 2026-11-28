@@ -1,9 +1,11 @@
 //! What forge knows: the workspace's programs, how they are split into packages, the
 //! PKGBUILD that follows from that and the ISO's package list.
 
+pub mod build;
 mod lists;
 mod manifest;
 mod pkgbuild;
+pub mod vm;
 pub mod workspace;
 
 use std::collections::BTreeMap;
@@ -170,6 +172,48 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_points_pacman_at_the_packages() {
+        let root = std::env::temp_dir().join(format!("tauos-forge-{}-profile", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let packages = root.join("built");
+        std::fs::create_dir_all(&packages).unwrap();
+        std::fs::write(packages.join("tauos.db.tar.zst"), "db").unwrap();
+        std::os::unix::fs::symlink("tauos.db.tar.zst", packages.join("tauos.db")).unwrap();
+        std::fs::write(packages.join("tau-desktop-0.1.0-1-x86_64.pkg.tar.zst"), "pkg").unwrap();
+        // a stand-in repo: the real profile, written somewhere else
+        build::copy_tree(&repo().join("distro/profile"), &root.join("distro/profile")).unwrap();
+
+        let profile = build::profile(&root, &packages).unwrap();
+        let read = |path: &str| std::fs::read_to_string(profile.join(path)).unwrap();
+        assert!(read("pacman.conf").ends_with(&format!("Server = file://{}\n", packages.display())));
+        assert!(read("airootfs/etc/pacman.conf").ends_with("Server = file:///opt/tauos/repo\n"));
+        // the database is a file on the ISO, not a link that points nowhere
+        let db = profile.join("airootfs/opt/tauos/repo/tauos.db");
+        assert!(!db.symlink_metadata().unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(db).unwrap(), "db");
+        assert!(
+            profile
+                .join("airootfs/opt/tauos/repo/tau-desktop-0.1.0-1-x86_64.pkg.tar.zst")
+                .is_file()
+        );
+        // units stay enabled: their links are copied as links
+        let unit = profile.join("airootfs/etc/systemd/system/multi-user.target.wants/NetworkManager.service");
+        assert!(unit.symlink_metadata().unwrap().is_symlink());
+        assert!(read("profiledef.sh").contains("/usr/local/bin/tauos-autoinstall"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn every_package_folder_is_found() {
+        let names: Vec<String> = build::package_dirs(&repo())
+            .unwrap()
+            .iter()
+            .map(|dir| dir.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["tau", "tauos-base", "tauos-gaming", "ttf-rubik-vf"]);
+    }
+
+    #[test]
     fn package_lists() {
         assert_eq!(
             parse_list("# kernel\nlinux\n\n  linux-headers  # for dkms\n").unwrap(),
@@ -182,7 +226,7 @@ mod tests {
         assert!(parse_list("-rf\n").is_err());
 
         let iso = package_list(&repo().join(ISO_PACKAGES)).unwrap();
-        for needed in ["linux", "mkinitcpio-archiso", "tau-desktop", "tauos-install"] {
+        for needed in ["linux", "mkinitcpio-archiso", "syslinux", "tauos-install"] {
             assert!(iso.contains(&needed.to_string()), "{needed} is not on the ISO");
         }
         assert!(

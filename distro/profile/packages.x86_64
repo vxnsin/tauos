@@ -1,52 +1,20 @@
-# base
+# The live system: a console that installs. The desktop comes from the network.
+
+# what archiso needs to boot
 base
 linux
 linux-firmware
-limine
-efibootmgr
-btrfs-progs
-dosfstools
-e2fsprogs
-networkmanager
-iwd
-bluez
-bluez-utils
-pipewire
-pipewire-pulse
-pipewire-alsa
-wireplumber
-upower
-power-profiles-daemon
-polkit
-greetd
-zram-generator
-
-# every GPU, the live system does not know the machine yet
-mesa
-vulkan-radeon
-vulkan-intel
-intel-ucode
 amd-ucode
-sof-firmware
-
-# the desktop
-hyprland
-xdg-desktop-portal-hyprland
-xorg-xwayland
-tau-desktop
-tau-apps
-tauos-install
-alacritty
-fish
-
-# fonts
-ttf-rubik-vf  # from the TauOS repository, Arch does not have it
-ttf-material-symbols-variable
-ttf-jetbrains-mono
-noto-fonts
-noto-fonts-emoji
-
-# what archiso needs to boot the live system
+intel-ucode
 mkinitcpio
 mkinitcpio-archiso
 syslinux
+
+# network
+networkmanager
+
+# the installer and what it runs
+tauos-install
+
+# to write a plan by hand
+helix

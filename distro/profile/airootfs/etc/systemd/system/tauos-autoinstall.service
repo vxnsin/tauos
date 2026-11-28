@@ -1,0 +1,14 @@
+[Unit]
+Description=Install TauOS from the plan on a disk labelled TAUPLAN
+ConditionKernelCommandLine=tauos.autoinstall
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/tauos-autoinstall
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
