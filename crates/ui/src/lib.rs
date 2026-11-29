@@ -4,10 +4,15 @@
 //! [`radius`] and [`space`], fonts from [`font`]. Nothing outside this crate names a color.
 
 pub mod drawer;
+pub mod fit;
 pub mod font;
+pub mod gauge;
 pub mod icon;
 mod look;
+pub mod ride;
 pub mod style;
+mod switch;
+pub mod time;
 pub mod widget;
 
 pub use look::{DISABLED, HOVER, PRESS, SCRIM, TEXT_ON_ERROR_CONTAINER, TEXT_ON_OK};

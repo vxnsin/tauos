@@ -7,6 +7,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Length};
 
+pub use crate::switch::toggle;
 use crate::{Element, Look, control, font, icon_size, padding, radius, size, space, style};
 
 /// An icon by its Material Symbols name, like `volume_up`. They are the filled ones.
@@ -133,8 +134,7 @@ pub fn switch<'a, Message: 'a>(
             column![heading, hint(explanation)]
                 .spacing(space::TINY)
                 .width(Length::Fill),
-            // the toolkit's switch is twice as wide as tall; 26 gives the 52 of the track
-            iced::widget::toggler(on).on_toggle(toggled).size(26),
+            toggle(on, Some(Box::new(toggled))),
         ]
         .spacing(14)
         .align_y(Alignment::Center),
@@ -150,6 +150,137 @@ pub fn card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Contai
         .padding(padding::CARD)
         .width(Length::Fill)
         .style(style::container::card)
+}
+
+/// A tile of the quick settings: an icon, what it switches and a line on its state.
+/// Without `on_press` it is something this machine does not have.
+pub fn tile<'a, Message: 'a>(
+    name: &'a str,
+    title: &'a str,
+    state: impl text::IntoFragment<'a>,
+    on: bool,
+) -> Button<'a, Message, Look> {
+    let quiet = move |look: &Look| text::Style {
+        color: Some(if on {
+            iced::Color {
+                a: 0.75,
+                ..look.on_primary
+            }
+        } else {
+            look.dim
+        }),
+    };
+    button(
+        container(
+            row![
+                icon(name).size(22),
+                column![
+                    text(title).font(font::strong()).size(14),
+                    text(state).size(size::TINY).style(quiet),
+                ]
+                .spacing(1),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .center_y(Length::Fill),
+    )
+    .padding(iced::Padding::ZERO.left(14).right(10))
+    .width(Length::Fill)
+    .height(control::ROW)
+    .style(style::button::tile(on))
+}
+
+/// The thick slider: a round track that fills from the left, with an icon on the fill and
+/// no thumb. It is `width` wide and shows `value` from 0 to 1. It never moves by itself:
+/// `over` is told where on it the pointer is (0 to 1), `pressed` and `released` when the
+/// button goes down and up, and the owner makes a value of that.
+pub fn slider<'a, Message: Clone + 'a>(
+    name: &'a str,
+    value: f32,
+    width: f32,
+    over: impl Fn(f32) -> Message + 'a,
+    pressed: Message,
+    released: Message,
+) -> Element<'a, Message> {
+    let height = control::SLIDER;
+    // even at nothing a round stub stays, under the icon
+    let filled = (value.clamp(0.0, 1.0) * width).max(height);
+    let round = |fill: fn(&Look) -> iced::Color| {
+        move |look: &Look| container::Style {
+            background: Some(fill(look).into()),
+            border: iced::Border {
+                radius: radius::FULL.into(),
+                ..iced::Border::default()
+            },
+            ..container::Style::default()
+        }
+    };
+    let track = container(
+        container(
+            container(icon(name).style(|look: &Look| text::Style {
+                color: Some(look.on_primary),
+            }))
+            .center_y(height)
+            .padding(iced::Padding::ZERO.left(14)),
+        )
+        .width(filled)
+        .height(height)
+        .style(round(|look| look.primary)),
+    )
+    .width(width)
+    .height(height)
+    .style(round(|look| look.high));
+
+    iced::widget::mouse_area(track)
+        .on_move(move |point| over((point.x / width).clamp(0.0, 1.0)))
+        .on_press(pressed)
+        .on_release(released.clone())
+        // the button may come up outside, where nobody tells: leaving ends the drag too
+        .on_exit(released)
+        .into()
+}
+
+/// The name of a menu, above its rows.
+pub fn menu_title<'a, Message: 'a>(title: impl text::IntoFragment<'a>) -> Container<'a, Message, Look> {
+    container(text(title).size(size::TINY).style(style::text::dim))
+        .padding(iced::Padding::new(12.0).top(6).bottom(4))
+}
+
+/// A row of a menu: an icon and a label, 38 px tall. `danger` writes it in the error
+/// color. Without `on_press` it is a row that cannot be used.
+pub fn menu_row<'a, Message: 'a>(
+    name: &'a str,
+    label: impl text::IntoFragment<'a>,
+    danger: bool,
+) -> Button<'a, Message, Look> {
+    let tint = if danger {
+        style::text::error
+    } else {
+        style::text::dim
+    };
+    button(
+        container(
+            row![
+                icon(name).size(icon_size::SMALL).style(tint),
+                text(label).size(14)
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .center_y(Length::Fill),
+    )
+    .padding([0, 12])
+    .width(Length::Fill)
+    .height(38)
+    .style(style::button::menu_row(danger))
+}
+
+/// The line between two groups of a menu's rows.
+pub fn menu_separator<'a, Message: 'a>() -> Container<'a, Message, Look> {
+    container(iced::widget::rule::horizontal(1))
+        .center_y(9)
+        .padding([0, 8])
 }
 
 /// The hue, from 0 to 360, that stands for a name: the same name always gets the same one.
@@ -199,6 +330,25 @@ pub fn app_tile<'a, Message: 'a>(name: &str, size: f32) -> Container<'a, Message
     })
 }
 
+/// The TauOS mark in one color, for where it sits on a fill of its own.
+pub fn mark_plain<'a>(color: iced::Color, size: f32) -> Svg<'a, Look> {
+    let [r, g, b, _] = color.into_rgba8();
+    let image = format!(
+        concat!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">"##,
+            r##"<g fill="none" stroke="#{:02x}{:02x}{:02x}" stroke-linecap="round">"##,
+            r##"<path d="M256 64H344A104 104 0 0 1 448 168V344A104 104 0 0 1 344 448H168A104 104 0 0 1 64 344V168A104 104 0 0 1 168 64Z" stroke-width="30"/>"##,
+            r##"<path d="M172 192H340" stroke-width="38"/>"##,
+            r##"<path d="M256 192V296C256 326 276 342 310 338" stroke-width="38"/>"##,
+            r##"</g></svg>"##,
+        ),
+        r, g, b,
+    );
+    svg(svg::Handle::from_memory(image.into_bytes()))
+        .width(size)
+        .height(size)
+}
+
 /// The TauOS mark, drawn in the look's own colors.
 pub fn mark<'a>(look: &Look, size: f32) -> Svg<'a, Look> {
     let hex = |c: iced::Color| {
@@ -222,4 +372,62 @@ pub fn mark<'a>(look: &Look, size: f32) -> Svg<'a, Look> {
     svg(svg::Handle::from_memory(image.into_bytes()))
         .width(size)
         .height(size)
+}
+
+/// How many lines `content` takes when it wraps at `width`, set in `font` at `size`. For
+/// surfaces whose size has to be known before anything is drawn.
+pub fn lines(content: &str, width: f32, size: f32, font: iced::Font) -> usize {
+    use iced::advanced::graphics::text::Paragraph;
+    use iced::advanced::text::Paragraph as _;
+    if content.is_empty() {
+        return 0;
+    }
+    let line = 20.0;
+    let paragraph = Paragraph::with_text(iced::advanced::Text {
+        content,
+        bounds: iced::Size::new(width, f32::INFINITY),
+        size: size.into(),
+        line_height: LineHeight::Absolute(line.into()),
+        font,
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Basic,
+        wrapping: text::Wrapping::Word,
+    });
+    ((paragraph.min_height() / line).round() as usize).max(1)
+}
+
+/// A row of tabs: icon and word each, the picked one in a pill. `segmented` is the small
+/// kind without icons, for a choice inside a page.
+pub fn tabs<'a, Message: Clone + 'a, Key: Copy + PartialEq + 'a>(
+    entries: &[(Key, &'a str, &'a str)],
+    current: Key,
+    segmented: bool,
+    selected: impl Fn(Key) -> Message,
+) -> Container<'a, Message, Look> {
+    let (inset, gap, height, side, letters) = if segmented {
+        (3.0, 0.0, 28.0, 12.0, size::SMALL)
+    } else {
+        (4.0, 6.0, 34.0, 16.0, 14.0)
+    };
+    let entries = entries.iter().map(|(key, name, label)| {
+        let mut face = Row::new().spacing(6).align_y(Alignment::Center);
+        if !segmented && !name.is_empty() {
+            face = face.push(icon(*name).size(icon_size::SMALL));
+        }
+        face = face.push(text(*label).size(letters));
+        button(container(face).center_y(Length::Fill))
+            .height(height)
+            .padding([0.0, side])
+            .style(style::button::tab(*key == current))
+            .on_press(selected(*key))
+            .into()
+    });
+    container(Row::with_children(entries).spacing(gap))
+        .padding(inset)
+        .style(if segmented {
+            style::container::chip
+        } else {
+            style::container::pill
+        })
 }

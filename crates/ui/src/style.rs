@@ -292,6 +292,57 @@ pub mod button {
         }
     }
 
+    /// An entry of a row of tabs: the picked one is a pill in the accent's container, the
+    /// others are only their words.
+    pub fn tab(picked: bool) -> impl Fn(&Look, Status) -> Style {
+        move |look, status| {
+            if picked {
+                return shape(look.primary_container, look.on_primary_container, radius::FULL);
+            }
+            let label = match status {
+                Status::Hovered | Status::Pressed => look.text,
+                _ => look.dim,
+            };
+            shape(Color::TRANSPARENT, label, radius::FULL)
+        }
+    }
+
+    /// A tile of the quick settings: a rounded block when off, squarer and filled in the
+    /// accent when on.
+    pub fn tile(on: bool) -> impl Fn(&Look, Status) -> Style {
+        move |look, status| {
+            let (fill, label, corner) = if on {
+                (look.primary, look.on_primary, radius::NORMAL)
+            } else {
+                (look.high, look.text, radius::LARGE)
+            };
+            let wash = match status {
+                Status::Hovered => HOVER,
+                Status::Pressed => PRESS,
+                Status::Active | Status::Disabled => 0.0,
+            };
+            let mut style = shape(over(fill, label, wash), label, corner);
+            if status == Status::Disabled {
+                style.background = Some(Background::Color(faded(fill, DISABLED)));
+                style.text_color = faded(label, DISABLED);
+            }
+            style
+        }
+    }
+
+    /// A row of a menu: nothing behind it until the pointer is on it. `danger` writes it
+    /// in the error color.
+    pub fn menu_row(danger: bool) -> impl Fn(&Look, Status) -> Style {
+        move |look, status| {
+            let label = if danger { look.error } else { look.text };
+            match status {
+                Status::Hovered | Status::Pressed => shape(look.highest, label, radius::NORMAL),
+                Status::Active => shape(Color::TRANSPARENT, label, radius::NORMAL),
+                Status::Disabled => shape(Color::TRANSPARENT, faded(label, 0.45), radius::NORMAL),
+            }
+        }
+    }
+
     /// One of several to pick from, as a card or a row with corners of `radius`: the
     /// picked one is filled like a selected list row.
     pub fn choice(selected: bool, radius: f32) -> impl Fn(&Look, Status) -> Style {

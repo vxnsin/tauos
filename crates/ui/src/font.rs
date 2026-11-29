@@ -56,6 +56,11 @@ pub fn semibold() -> Font {
     named(names().ui, Weight::Semibold)
 }
 
+/// The large clock.
+pub fn light() -> Font {
+    named(names().ui, Weight::Light)
+}
+
 pub fn bold() -> Font {
     named(names().ui, Weight::Bold)
 }
