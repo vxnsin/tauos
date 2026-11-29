@@ -40,6 +40,8 @@ pub enum Message {
     Control,
     /// The bell: whoever holds the bar opens or closes the notification history.
     Bell,
+    /// The logo or the clock: whoever holds the bar opens or closes the dashboard.
+    Dashboard,
     /// A button whose part is not built yet.
     Nothing,
 }
@@ -138,7 +140,12 @@ impl Bar {
                 self.canvas = settings().layout == Layout::Canvas;
             }
             Message::Feed(Event::Call(_)) => {}
-            Message::Launcher | Message::Power | Message::Control | Message::Bell | Message::Nothing => {}
+            Message::Launcher
+            | Message::Power
+            | Message::Control
+            | Message::Bell
+            | Message::Dashboard
+            | Message::Nothing => {}
         }
         Task::none()
     }
@@ -180,7 +187,7 @@ impl Bar {
             .width(38)
             .height(38)
             .style(style::button::icon(false))
-            .on_press(Message::Nothing);
+            .on_press(Message::Dashboard);
 
         let clock = button(
             pill(row![
@@ -192,7 +199,7 @@ impl Bar {
         )
         .padding(0)
         .style(style::button::pill(false))
-        .on_press(Message::Nothing);
+        .on_press(Message::Dashboard);
 
         let mut right = row![icon_button("search", false).on_press(Message::Launcher)]
             .spacing(6)

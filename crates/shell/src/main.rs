@@ -15,11 +15,13 @@ mod surfaces {
     use tau_ipc::{Part, ShellCall};
     use tau_shell::bar::Bar;
     use tau_shell::control::{self, ControlCenter, Facts};
+    use tau_shell::dashboard::{self, Dashboard};
     use tau_shell::feed::Event;
     use tau_shell::hotkeys::{self, Hotkeys};
     use tau_shell::launcher::{self, Launcher};
     use tau_shell::notifications::{self, Effect, Notifications};
     use tau_shell::osd::{self, Osd};
+    use tau_shell::performance;
     use tau_shell::power::{self, PowerMenu};
     use tau_shell::run::start;
     use tau_ui::drawer::{Shape, Slide};
@@ -35,6 +37,7 @@ mod surfaces {
         Control(control::Message),
         Launcher(launcher::Message),
         Notes(notifications::Message),
+        Dashboard(dashboard::Message),
         Hotkeys(hotkeys::Message),
         /// The binds were read: the overlay can come.
         HotkeysRead(Option<Hotkeys>),
@@ -115,9 +118,16 @@ mod surfaces {
         Control,
         Launcher,
         History,
+        Dashboard,
     }
 
-    const PANELS: [Panel; 4] = [Panel::Power, Panel::Control, Panel::Launcher, Panel::History];
+    const PANELS: [Panel; 5] = [
+        Panel::Power,
+        Panel::Control,
+        Panel::Launcher,
+        Panel::History,
+        Panel::Dashboard,
+    ];
 
     /// A drawer's surface, while it has one, and how far out it is.
     struct Drawer {
@@ -153,7 +163,9 @@ mod surfaces {
         /// Read anew every time it opens.
         launcher: Option<Launcher>,
         /// One for each of [`PANELS`], in that order.
-        drawers: [Drawer; 4],
+        /// There while it is out or on its way.
+        dashboard: Option<Dashboard>,
+        drawers: [Drawer; 5],
         /// The drawer that is out and takes clicks and keys.
         out: Option<Panel>,
         /// The see-through surface over the hole that catches the click beside it.
@@ -243,7 +255,8 @@ mod surfaces {
                 control: None,
                 facts: Facts::default(),
                 launcher: None,
-                drawers: [Drawer::away(), Drawer::away(), Drawer::away(), Drawer::away()],
+                dashboard: None,
+                drawers: std::array::from_fn(|_| Drawer::away()),
                 notes: Notifications::new(),
                 cards: None,
                 out: None,
@@ -288,6 +301,10 @@ mod surfaces {
                 }
                 (Panel::Launcher, _) => launcher::shape(),
                 (Panel::History, _) => self.notes.shape(),
+                (Panel::Dashboard, _) => self
+                    .dashboard
+                    .as_ref()
+                    .map_or_else(|| Dashboard::new().shape(), Dashboard::shape),
             }
         }
 
@@ -351,6 +368,22 @@ mod surfaces {
                         none,
                         "tau-launcher",
                         KeyboardInteractivity::Exclusive,
+                    )
+                }
+                Panel::Dashboard => {
+                    self.dashboard = Some(Dashboard::new());
+                    let none = Margin {
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                        left: 0,
+                    };
+                    // under the clock, in the middle of the bar
+                    (
+                        Anchor::Top,
+                        none,
+                        "tau-dashboard",
+                        KeyboardInteractivity::OnDemand,
                     )
                 }
                 Panel::History => {
@@ -422,7 +455,7 @@ mod surfaces {
                 Panel::Power => self.bar.power_open = false,
                 Panel::Control => self.bar.control_open = false,
                 Panel::History => self.bar.history_open = false,
-                Panel::Launcher => {}
+                Panel::Launcher | Panel::Dashboard => {}
             }
             if self.out == Some(panel) {
                 self.out = None;
@@ -597,6 +630,7 @@ mod surfaces {
                 Part::ControlCenter => Some(Panel::Control),
                 Part::Launcher => Some(Panel::Launcher),
                 Part::Notifications => Some(Panel::History),
+                Part::Dashboard => Some(Panel::Dashboard),
                 _ => None,
             };
             match call {
@@ -632,6 +666,57 @@ mod surfaces {
                 Message::Bar(FromBar::Control) => self.toggle(Panel::Control),
                 Message::Bar(FromBar::Launcher) => self.toggle(Panel::Launcher),
                 Message::Bar(FromBar::Bell) => self.toggle(Panel::History),
+                Message::Bar(FromBar::Dashboard) => self.toggle(Panel::Dashboard),
+                Message::Dashboard(message) if self.out == Some(Panel::Dashboard) => {
+                    let Some(dashboard) = &mut self.dashboard else {
+                        return Task::none();
+                    };
+                    match dashboard.update(message) {
+                        dashboard::Action::None
+                        | dashboard::Action::Performance(performance::Action::None) => Task::none(),
+                        // another tab is as tall as it is: the surface follows at once
+                        dashboard::Action::Resize => {
+                            let shape = dashboard.shape();
+                            let size = shape.surface();
+                            match self.drawers[Panel::Dashboard as usize].surface {
+                                Some(id) => Task::done(Message::Resize {
+                                    id,
+                                    anchor: Anchor::Top,
+                                    size: LayerSize::px(size.width as u32, size.height as u32),
+                                })
+                                .chain(body_only(id, shape)),
+                                None => Task::none(),
+                            }
+                        }
+                        dashboard::Action::Performance(performance::Action::Wait(arming)) => later(
+                            performance::ARMED_FOR,
+                            Message::Dashboard(dashboard::Message::Performance(
+                                performance::Message::Lapsed(arming),
+                            )),
+                        ),
+                        dashboard::Action::Performance(performance::Action::Close(address)) => {
+                            // the compositor is asked apart from the drawing
+                            std::thread::spawn(move || {
+                                if let Ok(hyprland) = tau_hypr::Instance::from_env() {
+                                    let lua = format!(
+                                        "hl.dispatch(hl.dsp.window.close({{ window = {} }}))",
+                                        tau_hypr::lua::window(&address)
+                                    );
+                                    let _ = hyprland.eval(&lua);
+                                }
+                            });
+                            Task::none()
+                        }
+                        dashboard::Action::Performance(performance::Action::Kill(pids)) => {
+                            let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+                            let mut args = vec!["-9"];
+                            args.extend(pids.iter().map(String::as_str));
+                            start("kill", &args);
+                            Task::none()
+                        }
+                    }
+                }
+                Message::Dashboard(_) => Task::none(),
                 Message::Notes(message) => {
                     let effects = self.notes.update(message);
                     self.after(effects)
@@ -715,6 +800,7 @@ mod surfaces {
                         Panel::Control => self.control = None,
                         Panel::Launcher => self.launcher = None,
                         Panel::History => {}
+                        Panel::Dashboard => self.dashboard = None,
                     }
                     surface.map_or_else(Task::none, |id| Task::done(Message::Remove(id)))
                 }
@@ -809,6 +895,9 @@ mod surfaces {
         fn view(&self, window: Id) -> Element<'_, Message> {
             if let Some(panel) = self.panel_on(window) {
                 let slide = &self.drawers[panel as usize].slide;
+                if let (Panel::Dashboard, Some(dashboard)) = (panel, &self.dashboard) {
+                    return dashboard.view(slide).map(Message::Dashboard);
+                }
                 return match (panel, &self.control, &self.launcher) {
                     (Panel::History, _, _) => self.notes.history_view(slide).map(Message::Notes),
                     (Panel::Power, _, _) => self.power.view(slide).map(Message::Power),
@@ -855,7 +944,7 @@ mod surfaces {
                     iced::Subscription::batch([bar, launcher::keys().map(Message::Launcher)])
                 }
                 // Escape closes what is out, whichever surface has the keyboard
-                Some(_) => {
+                Some(panel) => {
                     let escape = iced::event::listen_with(|event, _status, _window| match event {
                         iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                             key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
@@ -863,7 +952,15 @@ mod surfaces {
                         }) => Some(Message::Dismiss),
                         _ => None,
                     });
-                    iced::Subscription::batch([bar, escape])
+                    // the dashboard reads the machine and the players only while it is out
+                    match (panel, &self.dashboard) {
+                        (Panel::Dashboard, Some(dashboard)) => iced::Subscription::batch([
+                            bar,
+                            escape,
+                            dashboard.subscription().map(Message::Dashboard),
+                        ]),
+                        _ => iced::Subscription::batch([bar, escape]),
+                    }
                 }
             }
         }

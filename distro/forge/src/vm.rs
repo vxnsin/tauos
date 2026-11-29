@@ -692,6 +692,28 @@ pub fn boot(
             failed.push("the notification service answers".to_string());
         }
 
+        // the dashboard, under the clock
+        console.ask("tau shell toggle dashboard; sleep 4", minute)?;
+        if !console
+            .ask("hyprctl -i 0 layers | grep -c tau-dashboard", minute)?
+            .contains('1')
+        {
+            failed.push("the dashboard opens".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("dashboard.png")) {
+            eprintln!("tauos-forge: {err}");
+        }
+        console.ask("tau shell toggle dashboard; sleep 3", minute)?;
+        if console
+            .ask(
+                "hyprctl -i 0 layers | grep -q tau-dashboard && echo still-$((1+1))",
+                minute,
+            )?
+            .contains("still-2")
+        {
+            failed.push("the dashboard closes".to_string());
+        }
+
         // every key at a glance, over everything
         console.ask("tau shell toggle hotkeys; sleep 4", minute)?;
         if !console
