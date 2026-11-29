@@ -83,7 +83,7 @@ impl Default for Fonts {
         Fonts {
             ui: "Rubik".to_string(),
             mono: "JetBrains Mono".to_string(),
-            icons: "Material Symbols Rounded".to_string(),
+            icons: "Tau Symbols".to_string(),
         }
     }
 }

@@ -15,7 +15,7 @@ cargo run -p tauos-forge -- check
 cargo run -p tauos-forge -- pkgbuild
 ```
 
-On Arch, with `rust`, `archiso`, `python-fonttools`, `libxkbcommon`, `wayland`, and `qemu-base`, `edk2-ovmf`, `mtools` for the last three:
+On Arch, with `rust`, `archiso`, `python-fonttools`, `ttf-material-symbols-variable`, `libxkbcommon`, `wayland`, and `qemu-base`, `edk2-ovmf`, `mtools` for the last three:
 
 ```bash
 tauos-forge repo                 # every package into distro/out/repo, not as root

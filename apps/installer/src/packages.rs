@@ -35,7 +35,7 @@ const DESKTOP: &[&str] = &[
     "noto-fonts",
     "noto-fonts-emoji",
     "ttf-jetbrains-mono",
-    "ttf-material-symbols-variable",
+    "ttf-tau-symbols",
 ];
 
 const GAMES: &[&str] = &["steam", "gamescope", "mangohud", "lib32-mangohud", "tauos-gaming"];

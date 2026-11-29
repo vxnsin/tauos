@@ -220,6 +220,7 @@ mod tests {
                 "tauos-base",
                 "tauos-gaming",
                 "ttf-rubik",
+                "ttf-tau-symbols",
                 "vesktop"
             ]
         );

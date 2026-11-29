@@ -17,7 +17,7 @@ fn names() -> &'static Names {
     NAMES.get_or_init(|| Names {
         ui: "Rubik",
         mono: "JetBrains Mono",
-        icons: "Material Symbols Rounded",
+        icons: "Tau Symbols",
     })
 }
 
@@ -49,6 +49,15 @@ pub fn ui() -> Font {
 /// Titles and what is chosen.
 pub fn strong() -> Font {
     named(names().ui, Weight::Medium)
+}
+
+/// The clock, and other figures that should carry weight.
+pub fn semibold() -> Font {
+    named(names().ui, Weight::Semibold)
+}
+
+pub fn bold() -> Font {
+    named(names().ui, Weight::Bold)
 }
 
 /// Paths, commands, logs.

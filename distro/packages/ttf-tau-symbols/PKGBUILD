@@ -1,0 +1,41 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=ttf-tau-symbols
+pkgver=2.874
+pkgrel=1
+pkgdesc="The icons of the TauOS desktop: Material Symbols Rounded, filled, as one plain font"
+arch=(any)
+url="https://github.com/google/material-design-icons"
+license=(Apache-2.0)
+# The font is cut out of the one Arch packages, so there is nothing to download
+makedepends=(python-fonttools ttf-material-symbols-variable)
+source=()
+sha256sums=()
+
+# The desktop's icons are the filled ones at weight 500. In the font Arch ships that is a
+# setting of four axes, which the toolkit the desktop draws with cannot make; so the
+# setting becomes a font of its own, under a name of its own.
+build() {
+  fonttools varLib.instancer \
+    "/usr/share/fonts/TTF/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf" \
+    FILL=1 wght=500 opsz=24 GRAD=0 --output TauSymbols.ttf
+  python - <<'EOF'
+from fontTools.ttLib import TTFont
+
+font = TTFont("TauSymbols.ttf")
+for record in font["name"].names:
+    if record.nameID in (1, 4, 16):
+        record.string = "Tau Symbols"
+    elif record.nameID in (2, 17):
+        record.string = "Regular"
+    elif record.nameID == 3:
+        record.string = "TauSymbols-Regular;TauOS"
+    elif record.nameID == 6:
+        record.string = "TauSymbols-Regular"
+font["OS/2"].usWeightClass = 400
+font.save("TauSymbols.ttf")
+EOF
+}
+
+package() {
+  install -Dm0644 TauSymbols.ttf "$pkgdir/usr/share/fonts/TTF/TauSymbols.ttf"
+}
