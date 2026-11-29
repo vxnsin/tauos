@@ -34,12 +34,14 @@ fn pacman_conf() -> String {
     )
 }
 
-/// greetd asks for the login on the console until tau-greeter draws one. With autologin
-/// the first session after a boot starts without asking.
+/// greetd shows the login screen in cage, a compositor that holds one window and nothing
+/// else, with the keyboard the install chose. With autologin the first session after a
+/// boot starts by itself; after a logout the login screen is there.
 fn greetd_conf(plan: &Plan) -> String {
-    let mut conf = String::from(
+    let mut conf = format!(
         "[terminal]\nvt = 1\n\n[default_session]\n\
-         command = \"tuigreet --time --remember --asterisks --cmd tau-session\"\nuser = \"greeter\"\n",
+         command = \"env XKB_DEFAULT_LAYOUT={} cage -s -- tau-greeter\"\nuser = \"greeter\"\n",
+        plan.keyboard
     );
     if plan.autologin {
         conf.push_str(&format!(
@@ -48,6 +50,14 @@ fn greetd_conf(plan: &Plan) -> String {
         ));
     }
     conf
+}
+
+/// Who the login screen logs in, what runs then, and the colors it is drawn in.
+fn greeter_json(plan: &Plan) -> String {
+    format!(
+        "{{\n  \"user\": \"{}\",\n  \"command\": [\"tau-session\"],\n  \"theme\": \"{}\"\n}}\n",
+        plan.user, plan.theme
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -438,6 +448,7 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
             stdin: None,
         }),
         write("/etc/greetd/config.toml", greetd_conf(plan)),
+        write("/etc/tau/greeter.json", greeter_json(plan)),
         write(
             &format!("{home}/.config/tau/tau.toml"),
             format!(
@@ -446,8 +457,13 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
             ),
         ),
     ];
-    // colors picked by hand become a theme of the user's own, next to the shipped ones
+    // colors picked by hand become a theme of the user's own, next to the shipped ones,
+    // and once more where the login screen, which cannot read a home folder, finds it
     if let Some(picks) = &plan.colors {
+        desktop.push(write(
+            &format!("/etc/tau/themes/{}.json", tau_theme::Theme::CUSTOM),
+            tau_theme::Theme::custom(picks).to_json(),
+        ));
         desktop.push(write(
             &format!("{home}/.config/tau/themes/{}.json", tau_theme::Theme::CUSTOM),
             tau_theme::Theme::custom(picks).to_json(),
@@ -685,8 +701,13 @@ mod tests {
     #[test]
     fn the_login() {
         let asked = written(&plan(answers(), &system()), "/mnt/etc/greetd/config.toml");
-        assert!(asked.contains("--cmd tau-session"));
+        assert!(asked.contains("command = \"env XKB_DEFAULT_LAYOUT=us cage -s -- tau-greeter\""));
         assert!(!asked.contains("initial_session"));
+        let who = written(&plan(answers(), &system()), "/mnt/etc/tau/greeter.json");
+        assert_eq!(
+            who,
+            "{\n  \"user\": \"luis\",\n  \"command\": [\"tau-session\"],\n  \"theme\": \"nebula\"\n}\n"
+        );
 
         let auto = Answers {
             autologin: true,

@@ -3517,6 +3517,15 @@ version = "0.1.0"
 [[package]]
 name = "tau-greeter"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "iced",
+ "iced_test",
+ "serde",
+ "serde_json",
+ "tau-theme",
+ "tau-ui",
+]
 
 [[package]]
 name = "tau-hypr"

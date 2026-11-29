@@ -5,3 +5,12 @@ edition.workspace = true
 description = "The login screen"
 
 [dependencies]
+chrono.workspace = true
+iced.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tau-theme = { path = "../theme" }
+tau-ui = { path = "../ui" }
+
+[dev-dependencies]
+iced_test = "0.14"

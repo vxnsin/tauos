@@ -48,7 +48,7 @@ package_tau-bridges() {
 
 package_tau-desktop() {
   pkgdesc="The TauOS desktop: shell, daemon, login screen and the tau command"
-  depends=(hyprland libxkbcommon wayland greetd greetd-tuigreet pipewire wireplumber networkmanager bluez upower power-profiles-daemon ttf-rubik ttf-tau-symbols ttf-jetbrains-mono)
+  depends=(hyprland libxkbcommon wayland greetd cage pipewire wireplumber networkmanager bluez upower power-profiles-daemon ttf-rubik ttf-tau-symbols ttf-jetbrains-mono)
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
   install -d "$pkgdir/usr/share/tau"
