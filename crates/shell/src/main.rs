@@ -225,6 +225,21 @@ mod surfaces {
         Task::run(beats(millis + 60), |()| Message::Beat)
     }
 
+    /// Ends the session or the machine.
+    fn end_with(end: power::End) {
+        match end {
+            power::End::LogOut => {
+                std::thread::spawn(|| {
+                    if let Ok(hyprland) = tau_hypr::Instance::from_env() {
+                        let _ = hyprland.eval("hl.dispatch(hl.dsp.exit())");
+                    }
+                });
+            }
+            power::End::Restart => start("systemctl", &["reboot"]),
+            power::End::ShutDown => start("systemctl", &["poweroff"]),
+        }
+    }
+
     /// Only the body of a drawer takes clicks; beside it they go to what lies under it.
     fn body_only(id: Id, shape: Shape) -> Task<Message> {
         let body = shape.body();
@@ -364,6 +379,11 @@ mod surfaces {
                 }
                 Panel::Launcher => {
                     self.launcher = Some(Launcher::read(self.bar.look.clone()));
+                    // which programs run is asked of the compositor, apart from the drawing
+                    let asked = Task::perform(tau_ui::time::apart(launcher::windows), |windows| {
+                        Message::Launcher(launcher::Message::Windows(windows.unwrap_or_default()))
+                    });
+                    other = Task::batch([other, asked]);
                     let none = Margin {
                         top: 0,
                         right: 0,
@@ -867,7 +887,25 @@ mod surfaces {
                 Message::Launcher(message) if self.out == Some(Panel::Launcher) => {
                     match self.launcher.as_mut().map(|launcher| launcher.update(message)) {
                         Some(launcher::Action::Close) => self.close(),
-                        _ => Task::none(),
+                        // the other part takes the launcher's place
+                        Some(launcher::Action::Part(part)) => {
+                            Task::batch([self.close(), self.call(ShellCall::Open(part))])
+                        }
+                        Some(launcher::Action::End(end)) => {
+                            end_with(end);
+                            self.close()
+                        }
+                        Some(launcher::Action::Sleep) => {
+                            start("systemctl", &["suspend"]);
+                            self.close()
+                        }
+                        // files are looked for apart from the drawing
+                        Some(launcher::Action::Find(search, args)) => {
+                            Task::perform(tau_ui::time::apart(move || launcher::find(&args)), move |found| {
+                                Message::Launcher(launcher::Message::Found(search, found.unwrap_or_default()))
+                            })
+                        }
+                        Some(launcher::Action::None) | None => Task::none(),
                     }
                 }
                 Message::Power(message) if self.out == Some(Panel::Power) => match self.power.update(message)
@@ -882,15 +920,7 @@ mod surfaces {
                         self.close()
                     }
                     power::Action::End(end) => {
-                        match end {
-                            power::End::LogOut => {
-                                if let Ok(hyprland) = tau_hypr::Instance::from_env() {
-                                    let _ = hyprland.eval("hl.dispatch(hl.dsp.exit())");
-                                }
-                            }
-                            power::End::Restart => start("systemctl", &["reboot"]),
-                            power::End::ShutDown => start("systemctl", &["poweroff"]),
-                        }
+                        end_with(end);
                         self.close()
                     }
                 },

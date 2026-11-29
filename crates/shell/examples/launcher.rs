@@ -21,6 +21,7 @@ fn main() {
         about: about.to_string(),
         command: name.to_lowercase(),
         terminal: false,
+        ..App::default()
     };
     let apps = vec![
         app("Discord", "Internet Messenger"),
@@ -35,19 +36,25 @@ fn main() {
     let mut launcher = Launcher::with(tau_shell::bar::look(), apps, "kitty".to_string());
     let _ = launcher.update(Message::Query("s".into()));
     let _ = launcher.update(Message::Move(1));
+    let mut commands = Launcher::with(tau_shell::bar::look(), Vec::new(), "kitty".to_string());
+    let _ = commands.update(Message::Query(">".into()));
+    let mut sum = Launcher::with(tau_shell::bar::look(), Vec::new(), "kitty".to_string());
+    let _ = sum.update(Message::Query("= (19 + 23) * 2".into()));
 
     let settings = Settings {
         default_font: tau_ui::font::ui(),
         fonts: fonts.into_iter().map(Into::into).collect(),
         ..Settings::default()
     };
-    // all the way out, and at two moments of its way
+    // all the way out, at two moments of its way, and in two other modes
     let moments = [
-        ("launcher", Slide::out()),
-        ("launcher-opening", Slide::held(0.6, false)),
-        ("launcher-closing", Slide::held(0.75, true)),
+        ("launcher", &launcher, Slide::out()),
+        ("launcher-opening", &launcher, Slide::held(0.6, false)),
+        ("launcher-closing", &launcher, Slide::held(0.75, true)),
+        ("launcher-commands", &commands, Slide::out()),
+        ("launcher-calculator", &sum, Slide::out()),
     ];
-    for (name, slide) in moments {
+    for (name, launcher, slide) in moments {
         let mut window = Simulator::with_size(settings.clone(), surface(), launcher.view(&slide));
         let _ = std::fs::remove_file(to.join(format!("{name}-wgpu.png")));
         window

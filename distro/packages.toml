@@ -14,7 +14,7 @@ bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
 share = ["themes", "templates", "hypr", "skel"]
 depends = [
     "hyprland", "libxkbcommon", "wayland", "greetd", "cage", "pipewire", "wireplumber",
-    "networkmanager", "bluez", "bluez-utils", "brightnessctl", "upower",
+    "networkmanager", "bluez", "bluez-utils", "brightnessctl", "upower", "wl-clipboard", "xdg-utils",
     "power-profiles-daemon", "ttf-rubik", "ttf-tau-symbols", "ttf-jetbrains-mono",
 ]
 

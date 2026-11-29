@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// A program as its desktop entry describes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct App {
     /// The file's name without `.desktop`. One id, one program: the user's file wins.
     pub id: String,
@@ -16,6 +16,37 @@ pub struct App {
     pub command: String,
     /// It has no window of its own and wants a terminal around it.
     pub terminal: bool,
+    /// More words it can be found by: what kind of program it is, and its keywords.
+    pub words: String,
+    /// What it is filed under, in one short word like "games".
+    pub category: &'static str,
+    /// The class its windows have, when the entry says so.
+    pub class: String,
+}
+
+/// The one short word for a list of categories: the first that is known.
+fn category(listed: &str) -> &'static str {
+    let known = [
+        ("TerminalEmulator", "terminal"),
+        ("WebBrowser", "internet"),
+        ("Network", "internet"),
+        ("InstantMessaging", "chat"),
+        ("Chat", "chat"),
+        ("Development", "development"),
+        ("Audio", "audio"),
+        ("Video", "video"),
+        ("AudioVideo", "media"),
+        ("Game", "games"),
+        ("Graphics", "graphics"),
+        ("Office", "office"),
+        ("System", "system"),
+        ("FileManager", "files"),
+        ("Utility", "tools"),
+    ];
+    known
+        .iter()
+        .find(|(name, _)| listed.split(';').any(|each| each == *name))
+        .map_or("app", |(_, word)| word)
 }
 
 /// Reads one desktop entry. `None` for what is not a program or should not be shown.
@@ -50,6 +81,15 @@ pub fn parse(id: &str, text: &str) -> Option<App> {
             .to_string(),
         command,
         terminal: is("Terminal"),
+        words: format!(
+            "{} {}",
+            keys.get("GenericName").unwrap_or(&""),
+            keys.get("Keywords").unwrap_or(&"").replace(';', " ")
+        )
+        .trim()
+        .to_string(),
+        category: category(keys.get("Categories").unwrap_or(&"")),
+        class: keys.get("StartupWMClass").unwrap_or(&"").to_string(),
     })
 }
 
@@ -231,6 +271,7 @@ mod tests {
             about: about.to_string(),
             command: "x".to_string(),
             terminal: false,
+            ..App::default()
         };
         let apps = [
             app("Alacritty", "Terminal"),
