@@ -5,7 +5,7 @@
 use iced::Settings;
 use iced_test::Simulator;
 use tau_shell::apps::App;
-use tau_shell::launcher::{Launcher, Message, SIZE};
+use tau_shell::launcher::{Launcher, Message, surface};
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -40,8 +40,7 @@ fn main() {
         fonts: fonts.into_iter().map(Into::into).collect(),
         ..Settings::default()
     };
-    let size = (SIZE.0 as f32, SIZE.1 as f32);
-    let mut window = Simulator::with_size(settings, size, launcher.view());
+    let mut window = Simulator::with_size(settings, surface(), launcher.view());
     let _ = std::fs::remove_file(to.join("launcher-wgpu.png"));
     window
         .snapshot(&launcher.look)

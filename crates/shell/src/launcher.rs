@@ -3,20 +3,38 @@
 
 use iced::keyboard::Key;
 use iced::keyboard::key::Named;
-use iced::widget::{Column, Id, button, column, container, operation, row, scrollable, text};
-use iced::{Alignment, Background, Border, Fill, Subscription, Task, event, keyboard};
-use tau_ui::widget::{field, hint, icon};
-use tau_ui::{Element, Look, font, icon as glyph, radius, space as gap, style};
+use iced::widget::{Column, Id, button, column, container, operation, row, space, text};
+use iced::{Alignment, Background, Border, Fill, Size, Subscription, Task, event, keyboard};
+use tau_ui::drawer::{Edge, Shape, drawer};
+use tau_ui::widget::{app_tile, field, hint, icon};
+use tau_ui::{Element, Look, control, font, icon_size, padding, radius, size, style};
 
 use crate::apps::{self, App};
 
-/// The size of the launcher's surface.
-pub const SIZE: (u32, u32) = (640, 472);
-
-/// How many programs show at once.
-const SHOWN: usize = 7;
+/// How wide the list is, and how many rows of it show.
+const WIDTH: f32 = 684.0;
+const ROWS: usize = 6;
+const ROW: f32 = 56.0;
+const ROW_GAP: f32 = 4.0;
+const FOOTER: f32 = 16.0;
 
 const SEARCH: &str = "search";
+
+/// The drawer the launcher lives in: out of the bottom edge, in the middle.
+pub fn shape() -> Shape {
+    let list = ROWS as f32 * ROW + (ROWS as f32 - 1.0) * ROW_GAP;
+    let content = control::FIELD + 12.0 + list + 12.0 + FOOTER;
+    Shape::new(
+        Edge::Bottom,
+        WIDTH + 2.0 * padding::DRAWER,
+        content + 2.0 * padding::DRAWER,
+    )
+}
+
+/// The size of the launcher's surface.
+pub fn surface() -> Size {
+    shape().surface()
+}
 
 pub struct Launcher {
     pub look: Look,
@@ -69,11 +87,17 @@ impl Launcher {
         }
     }
 
-    /// What fits the typing, the best first, as many as show.
+    /// What fits the typing, the best first.
     pub fn found(&self) -> Vec<&App> {
-        let mut found = apps::search(&self.apps, &self.query);
-        found.truncate(SHOWN);
-        found
+        apps::search(&self.apps, &self.query)
+    }
+
+    /// The index of the first row that shows: the list moves only as far as it must to
+    /// keep the selected row in sight.
+    fn first_shown(&self, count: usize) -> usize {
+        (self.selected + 1)
+            .saturating_sub(ROWS)
+            .min(count.saturating_sub(ROWS))
     }
 
     /// The command line that starts a program, in a terminal if it needs one.
@@ -147,72 +171,116 @@ impl Launcher {
 
     pub fn view(&self) -> Element<'_, Message> {
         let found = self.found();
-        let rows = found.iter().enumerate().map(|(i, app)| {
-            let letter: String = app.name.chars().take(1).flat_map(char::to_uppercase).collect();
-            let badge = container(text(letter).font(font::strong()).size(14))
-                .center(32)
-                .style(if i == self.selected {
-                    style::container::badge_primary
-                } else {
-                    style::container::badge
-                });
-            button(
-                row![
-                    badge,
-                    column![text(&app.name).size(15), hint(&app.about).size(12)].spacing(1)
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-            )
-            .padding([7, 10])
-            .width(Fill)
-            .style(style::button::choice(i == self.selected))
-            .on_press(Message::Pick(i))
-            .into()
+        let first = self.first_shown(found.len());
+        let rows = found.iter().enumerate().skip(first).take(ROWS).map(|(i, app)| {
+            let selected = i == self.selected;
+            let mut line = row![
+                app_tile(&app.name, control::APP_ICON),
+                column![text(&app.name).font(font::strong()).size(size::NORMAL)]
+                    .push((!app.about.is_empty()).then(|| hint(&app.about)))
+                    .spacing(1)
+                    .width(Fill),
+            ]
+            .spacing(14)
+            .align_y(Alignment::Center);
+            if selected {
+                line = line.push(
+                    icon("keyboard_return")
+                        .size(icon_size::SMALL)
+                        .style(style::text::dim),
+                );
+            }
+            button(container(line).center_y(Fill))
+                .padding(iced::Padding::ZERO.left(10).right(14))
+                .width(Fill)
+                .height(ROW)
+                .style(move |look: &Look, status| {
+                    // the picked row is filled like a selected list row; the others only
+                    // show the pointer
+                    let mut row = style::button::choice(selected, radius::MEDIUM)(look, status);
+                    if !selected && status == button::Status::Active {
+                        row.background = None;
+                    }
+                    row
+                })
+                .on_press(Message::Pick(i))
+                .into()
         });
 
         let list: Element<'_, Message> = if found.is_empty() {
-            container(hint("Nothing with that name."))
-                .padding([14, 12])
-                .into()
-        } else {
-            scrollable(Column::with_children(rows).spacing(4))
-                .height(Fill)
-                .into()
-        };
-        let search = row![
-            icon(glyph::SEARCH).style(style::text::dim),
-            field("Start a program", &self.query)
-                .id(Id::new(SEARCH))
-                .size(17)
-                .padding([10, 6])
-                .style(|look: &Look, status| {
-                    // no box of its own: the launcher is the box
-                    let mut field = style::text_input::field(look, status);
-                    field.background = Background::Color(iced::Color::TRANSPARENT);
-                    field.border = Border::default();
-                    field
-                })
-                .on_input(Message::Query)
-                .on_submit(Message::Run),
-        ]
-        .spacing(gap::S)
-        .align_y(Alignment::Center);
-
-        container(column![search, list].spacing(gap::S))
-            .padding(14)
-            .width(Fill)
-            .height(Fill)
-            .style(|look: &Look| {
-                let mut sheet = style::container::sheet(look);
-                sheet.border = Border {
-                    color: look.outline,
-                    width: 1.0,
-                    radius: radius::LARGE.into(),
-                };
-                sheet
-            })
+            row![
+                container(icon("search_off").style(style::text::dim))
+                    .center(control::APP_ICON)
+                    .style(|look: &Look| container::Style {
+                        background: Some(Background::Color(look.high)),
+                        border: Border {
+                            radius: radius::NORMAL.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+                column![
+                    text("nothing found")
+                        .font(font::strong())
+                        .size(size::NORMAL)
+                        .style(style::text::dim),
+                    hint("try another word"),
+                ]
+                .spacing(1),
+            ]
+            .spacing(14)
+            .align_y(Alignment::Center)
+            .padding(iced::Padding::ZERO.left(10).right(14))
+            .height(ROW)
             .into()
+        } else {
+            Column::with_children(rows).spacing(ROW_GAP).into()
+        };
+
+        let search = container(
+            row![
+                icon("search").style(style::text::dim),
+                field("Search apps", &self.query)
+                    .id(Id::new(SEARCH))
+                    .padding(0)
+                    .style(|look: &Look, status| {
+                        // the pill around it is the field
+                        let mut field = style::text_input::field(look, status);
+                        field.background = Background::Color(iced::Color::TRANSPARENT);
+                        field
+                    })
+                    .on_input(Message::Query)
+                    .on_submit(Message::Run),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+        )
+        .center_y(control::FIELD)
+        .padding(iced::Padding::ZERO.left(18).right(12))
+        .style(style::container::pill);
+
+        let count = if found.len() > ROWS {
+            format!("{} / {}", self.selected + 1, found.len())
+        } else {
+            String::new()
+        };
+        let footer = container(
+            row![
+                text(count).size(size::TINY).style(style::text::dim),
+                space().width(Fill),
+                text("enter starts · esc closes")
+                    .size(size::TINY)
+                    .style(style::text::dim),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .padding([0, 8])
+        .height(FOOTER);
+
+        drawer(
+            shape(),
+            column![search, container(list).height(Fill), footer].spacing(12),
+        )
     }
 }
 
@@ -243,6 +311,11 @@ mod tests {
         assert_eq!(launcher.selected, 0);
         let _ = launcher.update(Message::Move(9));
         assert_eq!(launcher.selected, 4);
+        assert_eq!(launcher.first_shown(5), 0, "five rows fit");
+        launcher.selected = 9;
+        assert_eq!(launcher.first_shown(12), 4, "the list moved just far enough");
+        assert_eq!(launcher.first_shown(8), 2);
+        launcher.selected = 4;
 
         let _ = launcher.update(Message::Query("fi".into()));
         assert_eq!(launcher.selected, 0, "a new search starts at the top");

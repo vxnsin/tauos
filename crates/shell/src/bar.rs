@@ -1,31 +1,33 @@
-//! The bar: the top edge of the frame. Workspaces on the left, the focused window's title
-//! in the middle, the date and the time on the right.
+//! The bar: the top edge of the frame. On the left the logo; in the exact middle the time
+//! and the date; on the right the launcher, the canvas overview, the bell, the status
+//! pill and power. No workspaces and no window list: windows are found in the overview.
 
-use iced::widget::{Row, button, container, row, space, text};
-use iced::{Alignment, Background, Border, Color, Fill, Subscription, Task};
-use tau_ui::widget::mark;
-use tau_ui::{Element, Look, font, radius, space as gap, style};
+use iced::widget::{button, container, row, space, stack, text};
+use iced::{Alignment, Fill, Subscription, Task};
+use tau_config::Layout;
+use tau_ui::widget::{icon, icon_button, mark, pill};
+use tau_ui::{Element, Look, control, font, frame, size, style};
 
-use crate::feed::{self, Desktop, Event};
+use crate::feed::{self, Event, Network, Status};
 
 /// How tall the bar is, which is also how much of the screen it keeps for itself.
-pub const HEIGHT: u16 = 40;
-
-/// Workspaces that always show, used or not.
-const ALWAYS: i64 = 5;
+pub const HEIGHT: f32 = frame::BAR;
 
 pub struct Bar {
     pub look: Look,
-    pub desktop: Desktop,
     pub time: String,
     pub date: String,
+    pub status: Status,
+    /// The canvas layout is on, so its overview has a button.
+    pub canvas: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     Feed(Event),
-    /// A workspace was clicked.
-    Go(i64),
+    Launcher,
+    /// A button whose part is not built yet.
+    Nothing,
 }
 
 // The bar never asks the layer shell for anything after it is up
@@ -38,14 +40,53 @@ impl TryInto<iced_exwlshell::actions::ExWlShellCustomActionWithId> for Message {
     }
 }
 
+fn settings() -> tau_config::Settings {
+    tau_config::Paths::from_env()
+        .and_then(|paths| tau_config::Settings::load(&paths.settings()).ok())
+        .unwrap_or_default()
+}
+
 /// The look of the theme the settings name, or the built-in one.
 pub fn look() -> Look {
     let Some(paths) = tau_config::Paths::from_env() else {
         return Look::builtin();
     };
-    let settings = tau_config::Settings::load(&paths.settings()).unwrap_or_default();
-    tau_theme::Theme::find(&paths.theme_dirs(), &settings.theme)
+    tau_theme::Theme::find(&paths.theme_dirs(), &settings().theme)
         .map_or_else(|_| Look::builtin(), |theme| Look::of(&theme))
+}
+
+/// The icon for a volume from 0 to 1.
+pub fn volume_icon(volume: f32, muted: bool) -> &'static str {
+    if muted {
+        "volume_off"
+    } else if volume <= 0.0 {
+        "volume_mute"
+    } else if volume < 0.5 {
+        "volume_down"
+    } else {
+        "volume_up"
+    }
+}
+
+pub fn network_icon(network: Network) -> &'static str {
+    match network {
+        Network::None => "signal_disconnected",
+        Network::Cable => "lan",
+        Network::Wifi(strength) if strength >= 67 => "wifi",
+        Network::Wifi(strength) if strength >= 34 => "wifi_2_bar",
+        Network::Wifi(_) => "wifi_1_bar",
+    }
+}
+
+/// The icon for a battery from 0 to 1: full from 95 percent, else one of seven steps.
+pub fn battery_icon(level: f32, charging: bool) -> String {
+    if charging {
+        "battery_charging_full".to_string()
+    } else if level >= 0.95 {
+        "battery_full".to_string()
+    } else {
+        format!("battery_{}_bar", ((level * 7.0).floor() as i32).clamp(0, 6))
+    }
 }
 
 impl Default for Bar {
@@ -58,12 +99,10 @@ impl Bar {
     pub fn new() -> Bar {
         Bar {
             look: look(),
-            desktop: Desktop {
-                active: 1,
-                ..Desktop::default()
-            },
             time: String::new(),
             date: String::new(),
+            status: Status::default(),
+            canvas: settings().layout == Layout::Canvas,
         }
     }
 
@@ -73,12 +112,11 @@ impl Bar {
                 self.time = time;
                 self.date = date;
             }
-            Message::Feed(Event::Desktop(desktop)) => self.desktop = desktop,
-            Message::Go(id) => {
-                if let Ok(hyprland) = tau_hypr::Instance::from_env() {
-                    let _ = hyprland.eval(&format!("hl.dispatch(hl.dsp.focus({{ workspace = {id} }}))"));
-                }
+            Message::Feed(Event::Status(status)) => self.status = status,
+            Message::Launcher => {
+                let _ = std::process::Command::new("tau-shell").arg("launcher").spawn();
             }
+            Message::Nothing => {}
         }
         Task::none()
     }
@@ -87,104 +125,112 @@ impl Bar {
         Subscription::run(feed::feed).map(Message::Feed)
     }
 
-    /// The ids to draw: the first few always, and every one beyond them that exists.
-    fn shown(&self) -> Vec<i64> {
-        let last = self
-            .desktop
-            .workspaces
-            .iter()
-            .map(|workspace| workspace.id)
-            .chain([self.desktop.active, ALWAYS])
-            .max()
-            .unwrap_or(ALWAYS);
-        (1..=last).collect()
+    /// Network, volume, microphone and battery in one pill; red where something is off.
+    fn status_pill(&self) -> Element<'_, Message> {
+        let small = |name: String, alarm: bool| {
+            icon(name).size(19).style(if alarm {
+                style::text::error
+            } else {
+                style::text::dim
+            })
+        };
+        let status = &self.status;
+        let mut icons = row![small(network_icon(status.network).to_string(), false)];
+        if let Some((volume, muted)) = status.volume {
+            icons = icons.push(small(volume_icon(volume, muted).to_string(), muted));
+        }
+        if let Some(muted) = status.mic_muted {
+            icons = icons.push(small(if muted { "mic_off" } else { "mic" }.to_string(), muted));
+        }
+        if let Some((level, charging)) = status.battery {
+            icons = icons.push(small(battery_icon(level, charging), level < 0.15 && !charging));
+        }
+        button(pill(icons).style(|_: &Look| container::Style::default()))
+            .padding(0)
+            .style(style::button::pill(false))
+            .on_press(Message::Nothing)
+            .into()
     }
 
     pub fn view(&self) -> Element<'_, Message> {
-        let workspaces = self.shown().into_iter().map(|id| {
-            let active = id == self.desktop.active;
-            let used = self
-                .desktop
-                .workspaces
-                .iter()
-                .any(|workspace| workspace.id == id && workspace.windows > 0);
-            // the one in front is a pill, one with windows a full dot, an empty one a ring
-            button(space().width(if active { 26 } else { 10 }).height(10))
+        let logo = button(container(mark(&self.look, 24.0)).center(38))
+            .padding(0)
+            .width(38)
+            .height(38)
+            .style(style::button::icon(false))
+            .on_press(Message::Nothing);
+
+        let clock = button(
+            pill(row![
+                text(&self.time).font(font::semibold()).size(size::NORMAL),
+                text(&self.date).size(size::SMALL).style(style::text::dim),
+            ])
+            .padding([0, 16])
+            .style(|_: &Look| container::Style::default()),
+        )
+        .padding(0)
+        .style(style::button::pill(false))
+        .on_press(Message::Nothing);
+
+        let mut right = row![icon_button("search", false).on_press(Message::Launcher)]
+            .spacing(6)
+            .align_y(Alignment::Center);
+        if self.canvas {
+            right = right.push(icon_button("grid_view", false).on_press(Message::Nothing));
+        }
+        right = right
+            .push(icon_button("notifications", false).on_press(Message::Nothing))
+            .push(space().width(4))
+            .push(self.status_pill())
+            .push(
+                button(
+                    container(icon("power_settings_new").style(style::text::error))
+                        .center(control::ICON_BUTTON),
+                )
                 .padding(0)
-                .style(move |look: &Look, _| button::Style {
-                    background: Some(Background::Color(if active {
-                        look.primary
-                    } else if used {
-                        look.dim
-                    } else {
-                        Color::TRANSPARENT
-                    })),
-                    border: Border {
-                        color: if active || used {
-                            Color::TRANSPARENT
-                        } else {
-                            look.outline
-                        },
-                        width: if active || used { 0.0 } else { 2.0 },
-                        radius: radius::FULL.into(),
-                    },
-                    ..button::Style::default()
-                })
-                .on_press(Message::Go(id))
-                .into()
-        });
+                .width(control::ICON_BUTTON)
+                .height(control::ICON_BUTTON)
+                .style(style::button::icon(false))
+                .on_press(Message::Nothing),
+            );
 
-        let title: String = if self.desktop.title.chars().count() > 80 {
-            self.desktop.title.chars().take(79).chain(['…']).collect()
-        } else {
-            self.desktop.title.clone()
-        };
-
-        let bar = row![
-            row![
-                mark(&self.look, 20.0),
-                Row::with_children(workspaces)
-                    .spacing(7)
-                    .align_y(Alignment::Center)
-            ]
-            .spacing(gap::M)
+        // The sides in a row, the clock on top of it in the middle of the screen, whatever
+        // the sides hold
+        let sides = row![logo, space().width(Fill), right]
             .align_y(Alignment::Center)
-            .width(Fill),
-            text(title).size(13).style(style::text::dim),
-            row![
-                space().width(Fill),
-                text(&self.date).size(13).style(style::text::dim),
-                text(&self.time).font(font::strong()).size(14),
-            ]
-            .spacing(gap::S + 2.0)
-            .align_y(Alignment::Center)
-            .width(Fill),
-        ]
-        .align_y(Alignment::Center);
-        container(bar)
-            .padding([0, 14])
-            .width(Fill)
-            .height(f32::from(HEIGHT))
-            .center_y(f32::from(HEIGHT))
-            .style(style::container::frame)
-            .into()
+            .padding([0, 14]);
+        container(stack![
+            container(sides).center_y(Fill),
+            container(clock).center(Fill),
+        ])
+        .width(Fill)
+        .height(HEIGHT)
+        .style(style::container::surface)
+        .into()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::feed::Workspace;
 
     #[test]
-    fn the_first_workspaces_always_show_and_later_ones_when_they_exist() {
-        let mut bar = Bar::new();
-        assert_eq!(bar.shown(), [1, 2, 3, 4, 5]);
+    fn the_icons_say_what_the_numbers_say() {
+        assert_eq!(volume_icon(0.8, false), "volume_up");
+        assert_eq!(volume_icon(0.2, false), "volume_down");
+        assert_eq!(volume_icon(0.0, false), "volume_mute");
+        assert_eq!(volume_icon(0.8, true), "volume_off");
 
-        bar.desktop.workspaces = vec![Workspace { id: 2, windows: 1 }, Workspace { id: 7, windows: 3 }];
-        assert_eq!(bar.shown(), [1, 2, 3, 4, 5, 6, 7]);
-        bar.desktop.active = 9;
-        assert_eq!(bar.shown().last(), Some(&9));
+        assert_eq!(network_icon(Network::Cable), "lan");
+        assert_eq!(network_icon(Network::Wifi(80)), "wifi");
+        assert_eq!(network_icon(Network::Wifi(50)), "wifi_2_bar");
+        assert_eq!(network_icon(Network::Wifi(10)), "wifi_1_bar");
+        assert_eq!(network_icon(Network::None), "signal_disconnected");
+
+        assert_eq!(battery_icon(0.97, false), "battery_full");
+        assert_eq!(battery_icon(0.5, false), "battery_3_bar");
+        assert_eq!(battery_icon(0.02, false), "battery_0_bar");
+        assert_eq!(battery_icon(0.3, true), "battery_charging_full");
     }
 
     #[test]
@@ -194,13 +240,14 @@ mod tests {
             time: "21:07".into(),
             date: "Sat 28 Nov".into(),
         }));
-        let desktop = Desktop {
-            workspaces: vec![Workspace { id: 3, windows: 2 }],
-            active: 3,
-            title: "Alacritty".into(),
+        let status = Status {
+            network: Network::Wifi(40),
+            volume: Some((0.6, false)),
+            mic_muted: Some(true),
+            battery: None,
         };
-        let _ = bar.update(Message::Feed(Event::Desktop(desktop.clone())));
+        let _ = bar.update(Message::Feed(Event::Status(status)));
         assert_eq!((bar.time.as_str(), bar.date.as_str()), ("21:07", "Sat 28 Nov"));
-        assert_eq!(bar.desktop, desktop);
+        assert_eq!(bar.status, status);
     }
 }

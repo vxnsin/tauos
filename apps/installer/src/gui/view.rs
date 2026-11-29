@@ -2,7 +2,9 @@
 
 use iced::widget::{Column, Id, Row, button, column, container, progress_bar, row, scrollable, space, text};
 use iced::{Alignment, Border, Color, Fill, FillPortion, Length};
-use tau_ui::widget::{action, card, choice, field, heading, hint, icon, labeled, mark, switch, tag, title};
+use tau_ui::widget::{
+    action, card, choice, choice_row, field, heading, hint, icon, labeled, mark, switch, tag, title,
+};
 use tau_ui::{Element, Look, font, icon as glyph, radius, space as gap, style};
 
 use super::places::{KEYBOARDS, LANGUAGES};
@@ -20,7 +22,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let sheet = container(page(app))
         .width(Fill)
         .height(Fill)
-        .style(style::container::sheet);
+        .style(style::container::hole);
     container(row![sidebar(app), sheet])
         .padding(12)
         .width(Fill)
@@ -46,11 +48,11 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         let done = app.page > page || installed;
         let current = app.page == page || (app.page == Page::Done && page == Page::Install);
         let badge = if done {
-            container(icon(glyph::CHECK).size(16)).style(style::container::badge_done)
+            container(icon(glyph::CHECK).size(16)).style(style::container::mark_done)
         } else if current {
-            container(text(i + 1).font(font::strong()).size(13)).style(style::container::badge_primary)
+            container(text(i + 1).font(font::strong()).size(13)).style(style::container::mark_current)
         } else {
-            container(text(i + 1).size(13)).style(style::container::badge)
+            container(text(i + 1).size(13)).style(style::container::mark)
         };
         let label = if current {
             text(name).font(font::strong()).size(15)
@@ -67,7 +69,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         row![mark(&app.look, 34.0), text("TauOS").font(font::strong()).size(21)]
             .spacing(10)
             .align_y(Alignment::Center),
-        space().height(gap::L),
+        space().height(gap::HUGE),
         Column::with_children(steps).spacing(14),
         space().height(Fill),
     ];
@@ -76,7 +78,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     }
     if app.rehearsal {
         side = side
-            .push(space().height(gap::S))
+            .push(space().height(gap::NORMAL))
             .push(hint("Rehearsal: nothing on this machine is changed."));
     }
     container(side).padding([28, 22]).width(232).height(Fill).into()
@@ -143,7 +145,7 @@ fn page(app: &App) -> Element<'_, Message> {
         container(body).height(Fill),
         footer(app),
     ]
-    .spacing(gap::L)
+    .spacing(gap::HUGE)
     .max_width(860);
     container(content)
         .padding([36, 40])
@@ -156,7 +158,7 @@ fn footer(app: &App) -> Element<'_, Message> {
     let back = app
         .page
         .back()
-        .map(|_| action("Back").style(style::button::ghost).on_press(Message::Back));
+        .map(|_| action("Back").style(style::button::text).on_press(Message::Back));
     let needs = missing(app, app.page).into_iter().next().unwrap_or_default();
     if app.page == Page::Install {
         // nothing to press while it runs
@@ -171,11 +173,11 @@ fn footer(app: &App) -> Element<'_, Message> {
         .style(style::button::danger)
         .on_press(Message::Install),
         Page::Done if app.progress.outcome == Some(Ok(())) => action("Restart")
-            .style(style::button::primary)
+            .style(style::button::filled)
             .on_press(Message::Restart),
         Page::Done => action("Close").on_press(Message::Quit),
         _ => action("Next")
-            .style(style::button::primary)
+            .style(style::button::filled)
             .on_press_maybe(app.can_go_on().then_some(Message::Next)),
     };
     Row::new()
@@ -183,7 +185,7 @@ fn footer(app: &App) -> Element<'_, Message> {
         .push(space().width(Fill))
         .push(hint(needs))
         .push(forward)
-        .spacing(gap::M)
+        .spacing(gap::LARGE)
         .align_y(Alignment::Center)
         .into()
 }
@@ -208,17 +210,17 @@ fn pick<'a>(
     detail: &'a str,
     message: Message,
 ) -> Element<'a, Message> {
-    choice(
+    choice_row(
         selected,
         Row::new()
             .push(text(name).size(15))
             .push(word.map(tag))
             .push(space().width(Fill))
             .push(text(detail).size(13).font(font::mono()).style(style::text::dim))
-            .spacing(gap::S)
+            .spacing(gap::NORMAL)
             .align_y(Alignment::Center),
     )
-    .padding([11, 16])
+    .height(48)
     .on_press(message)
     .into()
 }
@@ -241,7 +243,7 @@ fn keyboard(app: &App) -> Element<'_, Message> {
                 .style(style::text_input::raised)
                 .on_input(Message::Try),
         ]
-        .spacing(gap::S + 2.0),
+        .spacing(gap::NORMAL + 2.0),
     )
     .padding(18);
     let help = card(
@@ -249,14 +251,14 @@ fn keyboard(app: &App) -> Element<'_, Message> {
             heading("Which one is mine?"),
             hint("Look at the six letters at the top left of your keyboard. QWERTY is English, QWERTZ is German, AZERTY is French."),
         ]
-        .spacing(gap::S),
+        .spacing(gap::NORMAL),
     )
     .padding(18);
     row![
         container(list(keyboards)).width(FillPortion(5)),
-        column![try_it, help].spacing(gap::M).width(FillPortion(4)),
+        column![try_it, help].spacing(gap::LARGE).width(FillPortion(4)),
     ]
-    .spacing(gap::L)
+    .spacing(gap::HUGE)
     .into()
 }
 
@@ -289,7 +291,7 @@ fn region(app: &App) -> Element<'_, Message> {
             hint("Menus, dates and numbers are written this way."),
             list(languages)
         ]
-        .spacing(gap::S + 2.0)
+        .spacing(gap::NORMAL + 2.0)
         .width(FillPortion(1)),
         column![
             row![
@@ -301,10 +303,10 @@ fn region(app: &App) -> Element<'_, Message> {
             field("Search, like Berlin", &app.zone_search).on_input(Message::ZoneSearch),
             list(zones)
         ]
-        .spacing(gap::S + 2.0)
+        .spacing(gap::NORMAL + 2.0)
         .width(FillPortion(1)),
     ]
-    .spacing(gap::L)
+    .spacing(gap::HUGE)
     .into()
 }
 
@@ -344,7 +346,7 @@ fn disk(app: &App) -> Element<'_, Message> {
                     Row::new()
                         .push(text(name).font(font::strong()).size(15))
                         .push(word.map(tag))
-                        .spacing(gap::S)
+                        .spacing(gap::NORMAL)
                         .align_y(Alignment::Center),
                     hint(format!("{kind} · {holds}")).size(13),
                     text(&disk.path)
@@ -371,7 +373,7 @@ fn disk(app: &App) -> Element<'_, Message> {
                     Row::new()
                         .push(text(name).font(font::strong()).size(15))
                         .push(word.map(tag))
-                        .spacing(gap::S)
+                        .spacing(gap::NORMAL)
                         .align_y(Alignment::Center),
                     hint(about)
                 ]
@@ -401,7 +403,7 @@ fn disk(app: &App) -> Element<'_, Message> {
                 "Plain and proven. No snapshots, so no way back after a bad update."
             ),
         ]
-        .spacing(gap::S),
+        .spacing(gap::NORMAL),
         switch(
             "Encrypt the disk",
             None,
@@ -410,7 +412,7 @@ fn disk(app: &App) -> Element<'_, Message> {
             Message::Encrypt
         ),
     ]
-    .spacing(gap::M - 2.0);
+    .spacing(gap::LARGE - 2.0);
     if app.system.disks.is_empty() {
         page = column![card(hint("There is no disk here to install on."))];
     }
@@ -426,7 +428,7 @@ fn disk(app: &App) -> Element<'_, Message> {
                     .on_input(Message::PassphraseAgain)
                     .on_submit(Message::Next),
             ]
-            .spacing(gap::S),
+            .spacing(gap::NORMAL),
         );
     }
     scrollable(page.padding(iced::Padding::ZERO.right(14)))
@@ -476,7 +478,7 @@ fn user(app: &App) -> Element<'_, Message> {
             )
             .width(FillPortion(1)),
         ]
-        .spacing(gap::S),
+        .spacing(gap::NORMAL),
         explained(
             "Name of this computer",
             field("tauos", &app.answers.hostname)
@@ -493,7 +495,7 @@ fn user(app: &App) -> Element<'_, Message> {
             Message::Autologin
         ),
     ]
-    .spacing(gap::M)
+    .spacing(gap::LARGE)
     .max_width(600);
     scrollable(page.padding(iced::Padding::ZERO.right(14)))
         .height(Fill)
@@ -569,7 +571,7 @@ fn picker<'a>(app: &'a App, slot: Slot, name: &'static str, about: &'static str)
             .style(style::text_input::raised)
             .on_input(move |typed| Message::Hex(slot, typed)),
     ]
-    .spacing(gap::M)
+    .spacing(gap::LARGE)
     .align_y(Alignment::Center)
     .into()
 }
@@ -597,7 +599,7 @@ fn desktop(app: &App) -> Element<'_, Message> {
                     Row::new()
                         .push(text(&theme.name).font(font::strong()).size(15))
                         .push(word.map(tag))
-                        .spacing(gap::S)
+                        .spacing(gap::NORMAL)
                         .align_y(Alignment::Center),
                     hint(&theme.description).size(13),
                 ]
@@ -626,7 +628,7 @@ fn desktop(app: &App) -> Element<'_, Message> {
         column![heading("Colors"), hint("The window shows a choice at once.")].spacing(4),
         grid
     ]
-    .spacing(gap::M - 2.0);
+    .spacing(gap::LARGE - 2.0);
     if app.own_colors() {
         page = page.push(
             card(
@@ -636,7 +638,7 @@ fn desktop(app: &App) -> Element<'_, Message> {
                     picker(app, Slot::Secondary, "Second color", "quieter things next to it"),
                     picker(app, Slot::Accent, "Highlights", "what should stand out"),
                 ]
-                .spacing(gap::M - 2.0),
+                .spacing(gap::LARGE - 2.0),
             )
             .padding(18),
         );
@@ -648,10 +650,10 @@ fn desktop(app: &App) -> Element<'_, Message> {
 
 /// Cards in lines of `across`, all the same width.
 fn grid<'a>(cards: Vec<Element<'a, Message>>, across: usize) -> Column<'a, Message, Look> {
-    let mut grid = Column::new().spacing(gap::S);
+    let mut grid = Column::new().spacing(gap::NORMAL);
     let mut cards = cards.into_iter().peekable();
     while cards.peek().is_some() {
-        let mut line = Row::new().spacing(gap::S);
+        let mut line = Row::new().spacing(gap::NORMAL);
         for _ in 0..across {
             line = match cards.next() {
                 Some(card) => line.push(container(card).width(FillPortion(1))),
@@ -672,7 +674,7 @@ fn program_card<'a>(program: &'static Program, taken: bool, message: Message) ->
             Row::new()
                 .push(text(program.name).font(font::strong()).size(15))
                 .push(program.recommended.then(|| tag("Recommended")))
-                .spacing(gap::S)
+                .spacing(gap::NORMAL)
                 .align_y(Alignment::Center),
             hint(program.about).size(13),
         ]
@@ -735,7 +737,7 @@ fn programs(app: &App) -> Element<'_, Message> {
             Message::Games,
         ),
     ]
-    .spacing(gap::M - 4.0);
+    .spacing(gap::LARGE - 4.0);
     for group in catalog::GROUPS {
         let cards = group
             .programs
@@ -859,9 +861,9 @@ fn summary(app: &App) -> Element<'_, Message> {
     )
     .padding([14, 18])
     .width(Fill)
-    .style(style::container::warning);
+    .style(style::container::danger);
 
-    let mut page = column![facts].spacing(gap::M);
+    let mut page = column![facts].spacing(gap::LARGE);
     if disk.is_some() {
         page = page.push(warning);
     }
@@ -877,7 +879,7 @@ fn summary(app: &App) -> Element<'_, Message> {
                     .width(Fill),
                     action("Check again").on_press(Message::CheckOnline),
                 ]
-                .spacing(gap::M)
+                .spacing(gap::LARGE)
                 .align_y(Alignment::Center),
             )
             .padding([14, 18]),
@@ -919,9 +921,9 @@ fn install(app: &App) -> Element<'_, Message> {
         } else {
             style::text::primary
         }),
-        progress_bar(0.0..=1.0, progress.fraction()).girth(10),
+        progress_bar(0.0..=1.0, progress.fraction()).girth(6),
     ]
-    .spacing(gap::S + 4.0);
+    .spacing(gap::NORMAL + 4.0);
     if !progress.details {
         page = page.push(text(last).size(13).font(font::mono()).style(style::text::dim));
     }
@@ -935,7 +937,7 @@ fn install(app: &App) -> Element<'_, Message> {
             .size(14),
         )
         .padding([8, 14])
-        .style(style::button::ghost)
+        .style(style::button::text)
         .on_press(Message::Details(!progress.details)),
     );
     if progress.details {

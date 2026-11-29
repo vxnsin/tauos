@@ -495,9 +495,9 @@ const CHECKS: &[(&str, &str, &str)] = &[
         "shell-2",
     ),
     (
-        "the bar is on the screen",
-        "hyprctl -i 0 layers | grep -c tau-bar",
-        "1",
+        "the frame is on the screen, with its four zones",
+        "hyprctl -i 0 layers | grep -c 'tau-frame\\|tau-zone'",
+        "5",
     ),
     ("the theme is applied", "tau theme", "nebula"),
 ];

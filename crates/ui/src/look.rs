@@ -2,21 +2,109 @@ use iced::Color;
 use iced::theme::{Base, Mode, Palette, Style};
 use tau_theme::Theme;
 
-/// Corner radii. `FULL` rounds a shape into a pill.
+/// Text sizes.
+pub mod size {
+    pub const TINY: f32 = 12.0;
+    pub const SMALL: f32 = 13.0;
+    pub const NORMAL: f32 = 15.0;
+    pub const MEDIUM: f32 = 17.0;
+    pub const LARGE: f32 = 22.0;
+    pub const TITLE: f32 = 30.0;
+    pub const DISPLAY: f32 = 44.0;
+    /// The lock screen's clock.
+    pub const CLOCK: f32 = 210.0;
+}
+
+/// Icon sizes.
+pub mod icon_size {
+    pub const SMALL: f32 = 18.0;
+    pub const NORMAL: f32 = 21.0;
+    pub const LARGE: f32 = 24.0;
+    pub const HUGE: f32 = 54.0;
+}
+
+/// Corner radii. Pills, buttons, chips and tracks are not here: they are always half
+/// their height, which `FULL` stands for.
 pub mod radius {
     pub const SMALL: f32 = 10.0;
-    pub const MEDIUM: f32 = 16.0;
-    pub const LARGE: f32 = 28.0;
+    pub const NORMAL: f32 = 14.0;
+    /// Rows of a list.
+    pub const MEDIUM: f32 = 18.0;
+    /// Cards.
+    pub const LARGE: f32 = 22.0;
+    /// A drawer's free corners.
+    pub const DRAWER: f32 = 28.0;
+    /// The corners of the hole the desktop shows through, and of where a drawer joins the frame.
+    pub const HOLE: f32 = 26.0;
+    pub const FILLET: f32 = 26.0;
     pub const FULL: f32 = 999.0;
 }
 
-/// Distances between things, and paddings.
+/// Distances between things.
 pub mod space {
-    pub const XS: f32 = 4.0;
-    pub const S: f32 = 8.0;
-    pub const M: f32 = 16.0;
-    pub const L: f32 = 24.0;
-    pub const XL: f32 = 40.0;
+    pub const TINY: f32 = 2.0;
+    pub const SMALL: f32 = 4.0;
+    pub const NORMAL: f32 = 8.0;
+    pub const MEDIUM: f32 = 12.0;
+    pub const LARGE: f32 = 16.0;
+    pub const HUGE: f32 = 24.0;
+}
+
+/// Room inside things.
+pub mod padding {
+    pub const SMALL: f32 = 8.0;
+    pub const NORMAL: f32 = 12.0;
+    pub const CARD: f32 = 16.0;
+    pub const DRAWER: f32 = 18.0;
+}
+
+/// The frame around each screen. The bar is its top edge.
+pub mod frame {
+    pub const BAR: f32 = 52.0;
+    pub const BORDER: f32 = 10.0;
+}
+
+/// How tall or wide the controls are.
+pub mod control {
+    /// Pills in the bar.
+    pub const PILL: f32 = 34.0;
+    pub const ICON_BUTTON: f32 = 36.0;
+    pub const BUTTON: f32 = 36.0;
+    pub const BUTTON_COMPACT: f32 = 30.0;
+    pub const CHIP: f32 = 32.0;
+    pub const CHIP_COMPACT: f32 = 24.0;
+    /// The search field, and every other line to type in.
+    pub const FIELD: f32 = 54.0;
+    pub const SLIDER: f32 = 48.0;
+    pub const SLIDER_THIN: f32 = 10.0;
+    pub const SWITCH_WIDTH: f32 = 52.0;
+    pub const SWITCH_HEIGHT: f32 = 32.0;
+    pub const APP_ICON: f32 = 40.0;
+    /// A row of a settings list is at least this tall.
+    pub const ROW: f32 = 56.0;
+}
+
+/// How long things take, in milliseconds, and the curves they follow. A curve is the two
+/// control points of a cubic bezier from (0, 0) to (1, 1).
+pub mod motion {
+    /// Hover, the colors of a control.
+    pub const SMALL: u64 = 250;
+    /// Content fading in, a tab switching.
+    pub const MEDIUM: u64 = 400;
+    /// Switches, buttons, chips, with [`SPRING`].
+    pub const SPRINGY: u64 = 450;
+    pub const DRAWER_IN: u64 = 550;
+    pub const DRAWER_OUT: u64 = 450;
+    /// A change of theme fading over.
+    pub const COLOR: u64 = 600;
+
+    /// Fast start, soft end: what arrives.
+    pub const DECELERATE: [f32; 4] = [0.05, 0.7, 0.1, 1.0];
+    /// Slow start, fast end: what leaves for good.
+    pub const ACCELERATE: [f32; 4] = [0.3, 0.0, 0.8, 0.15];
+    pub const STANDARD: [f32; 4] = [0.2, 0.0, 0.0, 1.0];
+    /// A little overshoot, for small things.
+    pub const SPRING: [f32; 4] = [0.34, 1.5, 0.64, 1.0];
 }
 
 /// The colors a window draws with: one theme's tones, ready for iced.
@@ -44,7 +132,20 @@ pub struct Look {
     pub ok_container: Color,
     pub error: Color,
     pub error_container: Color,
+    pub warn: Color,
 }
+
+/// Text on the ok color, and on the error container: the same in every theme.
+pub const TEXT_ON_OK: Color = Color::from_rgb8(0x0b, 0x28, 0x14);
+pub const TEXT_ON_ERROR_CONTAINER: Color = Color::from_rgb8(0xff, 0xda, 0xd6);
+/// In a game: what see-through pills over the picture are filled with.
+pub const SCRIM: Color = Color::from_rgba8(8, 8, 12, 0.55);
+
+/// How much of its label's color a control takes on under the pointer, and when pressed.
+pub const HOVER: f32 = 0.08;
+pub const PRESS: f32 = 0.12;
+/// How see-through a control is that cannot be used.
+pub const DISABLED: f32 = 0.38;
 
 fn color(c: tau_theme::Color) -> Color {
     Color::from_rgb8(c.r, c.g, c.b)
@@ -84,6 +185,7 @@ impl Look {
             ok_container: color(t.ok_container),
             error: color(t.error),
             error_container: color(t.error_container),
+            warn: color(theme.colors.warn),
         }
     }
 
