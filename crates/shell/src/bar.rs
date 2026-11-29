@@ -56,7 +56,8 @@ impl TryInto<iced_exwlshell::actions::ExWlShellCustomActionWithId> for Message {
     }
 }
 
-fn settings() -> tau_config::Settings {
+/// The settings as the file has them now.
+pub fn settings() -> tau_config::Settings {
     tau_config::Paths::from_env()
         .and_then(|paths| tau_config::Settings::load(&paths.settings()).ok())
         .unwrap_or_default()

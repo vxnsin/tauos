@@ -4,4 +4,4 @@ mod paths;
 mod settings;
 
 pub use paths::Paths;
-pub use settings::{Error, Fonts, GameMode, Layout, Settings};
+pub use settings::{Error, Fonts, GameMode, Layout, Settings, Weather};

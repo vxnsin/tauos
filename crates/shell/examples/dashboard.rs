@@ -10,6 +10,7 @@ use tau_shell::calendar::Calendar;
 use tau_shell::dashboard::Dashboard;
 use tau_shell::media::Player;
 use tau_shell::performance::Performance;
+use tau_shell::weather::{Hour, Report};
 use tau_ui::drawer::Slide;
 
 fn main() {
@@ -35,8 +36,43 @@ fn main() {
     let mut look = tau_shell::bar::look();
     // a color that is not in the theme stands in for the desktop behind the drawer
     look.page = iced::Color::from_rgb8(0x2a, 0x4a, 0x5e);
-    for (name, players) in [("dashboard", playing), ("dashboard-quiet", Vec::new())] {
-        let dashboard = Dashboard::with(Calendar::on(today), players, Performance::default());
+    let report = Report {
+        location: "Würzburg".to_string(),
+        temperature: 4,
+        high: 6,
+        low: -1,
+        description: "Partly cloudy".to_string(),
+        icon: "partly_cloudy_day",
+        sunrise: 7 * 60 + 52,
+        sunset: 16 * 60 + 22,
+        hours: vec![
+            Hour {
+                hour: 15,
+                icon: "partly_cloudy_day",
+                temperature: 5,
+            },
+            Hour {
+                hour: 18,
+                icon: "clear_night",
+                temperature: 2,
+            },
+            Hour {
+                hour: 21,
+                icon: "weather_snowy",
+                temperature: 0,
+            },
+        ],
+    };
+    // with the weather on, with it off, and on while the service has not answered
+    let pictures = [
+        ("dashboard", playing, true, Some(report)),
+        ("dashboard-quiet", Vec::new(), false, None),
+        ("dashboard-asking", Vec::new(), true, None),
+    ];
+    for (name, players, on, report) in pictures {
+        let dashboard = Dashboard::with(Calendar::on(today), players, Performance::default())
+            .weather(on, report)
+            .at(13 * 60 + 10);
         let mut window = Simulator::with_size(
             settings.clone(),
             dashboard.shape().surface(),

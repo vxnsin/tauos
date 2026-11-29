@@ -3572,6 +3572,7 @@ dependencies = [
  "iced",
  "iced_exwlshell",
  "iced_test",
+ "serde_json",
  "tau-config",
  "tau-hypr",
  "tau-ipc",

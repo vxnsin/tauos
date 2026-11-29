@@ -45,6 +45,29 @@ pub struct Settings {
     pub terminal: String,
     pub fonts: Fonts,
     pub game_mode: GameMode,
+    pub weather: Weather,
+}
+
+/// The weather on the dashboard. It comes from wttr.in, which sees the address the
+/// machine asks from, so it is off until someone turns it on.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Weather {
+    pub on: bool,
+    /// Empty: the service guesses the place from the connection.
+    pub city: String,
+    /// Minutes between two askings.
+    pub every: u32,
+}
+
+impl Default for Weather {
+    fn default() -> Weather {
+        Weather {
+            on: false,
+            city: String::new(),
+            every: 15,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +97,7 @@ impl Default for Settings {
             terminal: "alacritty".to_string(),
             fonts: Fonts::default(),
             game_mode: GameMode::default(),
+            weather: Weather::default(),
         }
     }
 }
@@ -194,6 +218,26 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tau-config-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir.join("tau.toml")
+    }
+
+    #[test]
+    fn the_weather_is_off_until_it_is_turned_on() {
+        let settings = Settings::parse("").unwrap();
+        assert_eq!(
+            settings.weather,
+            Weather {
+                on: false,
+                city: String::new(),
+                every: 15
+            }
+        );
+        let path = temp("weather");
+        Settings::set(&path, "weather.on", true).unwrap();
+        Settings::set(&path, "weather.city", "Würzburg").unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert!(settings.weather.on);
+        assert_eq!(settings.weather.city, "Würzburg");
+        assert_eq!(settings.weather.every, 15);
     }
 
     #[test]

@@ -19,3 +19,4 @@ pub mod power;
 pub mod run;
 pub mod stats;
 pub mod tasks;
+pub mod weather;

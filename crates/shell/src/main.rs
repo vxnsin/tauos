@@ -24,6 +24,7 @@ mod surfaces {
     use tau_shell::performance;
     use tau_shell::power::{self, PowerMenu};
     use tau_shell::run::start;
+    use tau_shell::weather::{self, Report};
     use tau_ui::drawer::{Shape, Slide};
     use tau_ui::time::{Glide, beats};
     use tau_ui::{Element, frame, motion, radius};
@@ -38,6 +39,8 @@ mod surfaces {
         Launcher(launcher::Message),
         Notes(notifications::Message),
         Dashboard(dashboard::Message),
+        /// The weather service answered.
+        Weather(Report),
         Hotkeys(hotkeys::Message),
         /// The binds were read: the overlay can come.
         HotkeysRead(Option<Hotkeys>),
@@ -165,6 +168,9 @@ mod surfaces {
         /// One for each of [`PANELS`], in that order.
         /// There while it is out or on its way.
         dashboard: Option<Dashboard>,
+        /// Whether the weather is asked for, of where and how often, and the last answer.
+        weather: tau_config::Weather,
+        report: Option<Report>,
         drawers: [Drawer; 5],
         /// The drawer that is out and takes clicks and keys.
         out: Option<Panel>,
@@ -256,6 +262,8 @@ mod surfaces {
                 facts: Facts::default(),
                 launcher: None,
                 dashboard: None,
+                weather: tau_shell::bar::settings().weather,
+                report: None,
                 drawers: std::array::from_fn(|_| Drawer::away()),
                 notes: Notifications::new(),
                 cards: None,
@@ -371,7 +379,7 @@ mod surfaces {
                     )
                 }
                 Panel::Dashboard => {
-                    self.dashboard = Some(Dashboard::new());
+                    self.dashboard = Some(Dashboard::new().weather(self.weather.on, self.report.clone()));
                     let none = Margin {
                         top: 0,
                         right: 0,
@@ -644,6 +652,10 @@ mod surfaces {
                 }
                 ShellCall::Close(Part::Hotkeys) => self.close_hotkeys(),
                 ShellCall::Reload => {
+                    self.weather = tau_shell::bar::settings().weather;
+                    if !self.weather.on {
+                        self.report = None;
+                    }
                     let reload = tau_shell::bar::Message::Feed(Event::Call(ShellCall::Reload));
                     self.bar.update(reload).map(Message::Bar)
                 }
@@ -707,6 +719,19 @@ mod surfaces {
                             });
                             Task::none()
                         }
+                        // it is a setting: it stays on or off after the next start too
+                        dashboard::Action::Weather(on) => {
+                            self.weather.on = on;
+                            if !on {
+                                self.report = None;
+                            }
+                            std::thread::spawn(move || {
+                                if let Some(paths) = tau_config::Paths::from_env() {
+                                    let _ = tau_config::Settings::set(&paths.settings(), "weather.on", on);
+                                }
+                            });
+                            Task::none()
+                        }
                         dashboard::Action::Performance(performance::Action::Kill(pids)) => {
                             let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
                             let mut args = vec!["-9"];
@@ -717,6 +742,13 @@ mod surfaces {
                     }
                 }
                 Message::Dashboard(_) => Task::none(),
+                Message::Weather(report) => {
+                    if !self.weather.on {
+                        return Task::none();
+                    }
+                    self.report = Some(report.clone());
+                    self.update(Message::Dashboard(dashboard::Message::Report(report)))
+                }
                 Message::Notes(message) => {
                     let effects = self.notes.update(message);
                     self.after(effects)
@@ -936,7 +968,13 @@ mod surfaces {
         fn subscription(&self) -> iced::Subscription<Message> {
             let heard = iced::Subscription::run(tau_shell::bus::heard)
                 .map(|heard| Message::Notes(notifications::Message::Heard(heard)));
-            let bar = iced::Subscription::batch([self.bar.subscription().map(Message::Bar), heard]);
+            let mut always = vec![self.bar.subscription().map(Message::Bar), heard];
+            // the weather is asked for only while its setting is on
+            if self.weather.on {
+                let asking: weather::Asking = (self.weather.city.clone(), self.weather.every);
+                always.push(iced::Subscription::run_with(asking, weather::watch).map(Message::Weather));
+            }
+            let bar = iced::Subscription::batch(always);
             match self.out {
                 None => bar,
                 // the launcher has keys of its own, Escape among them
