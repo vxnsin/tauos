@@ -3577,6 +3577,7 @@ dependencies = [
  "tau-ipc",
  "tau-theme",
  "tau-ui",
+ "zbus",
 ]
 
 [[package]]

@@ -656,6 +656,42 @@ pub fn boot(
             failed.push("the control center closes".to_string());
         }
 
+        // a program says something: a card shows, the history keeps it, the card goes
+        let notify = "busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' forge 0 '' 'It works' 'A notification from the test.' 2 open Open 0 9000 >/dev/null && echo sent-$((1+1)); sleep 3";
+        if console.ask(notify, minute)?.contains("sent-2") {
+            if !console
+                .ask("hyprctl -i 0 layers | grep -c tau-notifications", minute)?
+                .contains('1')
+            {
+                failed.push("a notification shows".to_string());
+            }
+            if let Err(err) = qmp.screenshot(&dir.join("notification.png")) {
+                eprintln!("tauos-forge: {err}");
+            }
+            console.ask("tau shell toggle notifications; sleep 3", minute)?;
+            if !console
+                .ask("hyprctl -i 0 layers | grep -c tau-history", minute)?
+                .contains('1')
+            {
+                failed.push("the notification history opens".to_string());
+            }
+            if let Err(err) = qmp.screenshot(&dir.join("history.png")) {
+                eprintln!("tauos-forge: {err}");
+            }
+            console.ask("tau shell toggle notifications; sleep 8", minute)?;
+            if console
+                .ask(
+                    "hyprctl -i 0 layers | grep -q 'tau-notifications\\|tau-history' && echo still-$((1+1))",
+                    minute,
+                )?
+                .contains("still-2")
+            {
+                failed.push("the notification and its history go again".to_string());
+            }
+        } else {
+            failed.push("the notification service answers".to_string());
+        }
+
         // every key at a glance, over everything
         console.ask("tau shell toggle hotkeys; sleep 4", minute)?;
         if !console

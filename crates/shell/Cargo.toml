@@ -12,6 +12,7 @@ tau-hypr = { path = "../hypr" }
 tau-ipc = { path = "../ipc" }
 tau-theme = { path = "../theme" }
 tau-ui = { path = "../ui" }
+zbus = "5"
 
 # Layer surfaces exist on Wayland only
 [target.'cfg(target_os = "linux")'.dependencies]

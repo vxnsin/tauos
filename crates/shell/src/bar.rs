@@ -3,7 +3,7 @@
 //! pill and power. No workspaces and no window list: windows are found in the overview.
 
 use iced::widget::{button, container, row, space, stack, text};
-use iced::{Alignment, Fill, Subscription, Task};
+use iced::{Alignment, Background, Border, Fill, Subscription, Task};
 use tau_config::Layout;
 use tau_ui::widget::{icon, icon_button, mark, pill};
 use tau_ui::{Element, Look, control, font, frame, size, style};
@@ -24,6 +24,10 @@ pub struct Bar {
     pub power_open: bool,
     /// The control center is out, so the status pill is drawn "on".
     pub control_open: bool,
+    /// The notification history is out, so the bell is drawn "on".
+    pub history_open: bool,
+    /// How many notifications came unseen: the bell has a dot while there are any.
+    pub missed: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -34,6 +38,8 @@ pub enum Message {
     Power,
     /// The status pill: whoever holds the bar opens or closes the control center.
     Control,
+    /// The bell: whoever holds the bar opens or closes the notification history.
+    Bell,
     /// A button whose part is not built yet.
     Nothing,
 }
@@ -113,6 +119,8 @@ impl Bar {
             canvas: settings().layout == Layout::Canvas,
             power_open: false,
             control_open: false,
+            history_open: false,
+            missed: 0,
         }
     }
 
@@ -130,7 +138,7 @@ impl Bar {
                 self.canvas = settings().layout == Layout::Canvas;
             }
             Message::Feed(Event::Call(_)) => {}
-            Message::Launcher | Message::Power | Message::Control | Message::Nothing => {}
+            Message::Launcher | Message::Power | Message::Control | Message::Bell | Message::Nothing => {}
         }
         Task::none()
     }
@@ -192,8 +200,25 @@ impl Bar {
         if self.canvas {
             right = right.push(icon_button("grid_view", false).on_press(Message::Nothing));
         }
+        // the bell, with a dot on its corner while something came unseen
+        let bell = icon_button("notifications", self.history_open).on_press(Message::Bell);
+        let dot = (self.missed > 0).then(|| {
+            container(
+                container(space().width(12).height(12)).style(|look: &Look| container::Style {
+                    background: Some(Background::Color(look.tertiary)),
+                    border: Border {
+                        radius: 6.0.into(),
+                        width: 2.0,
+                        color: look.surface,
+                    },
+                    ..container::Style::default()
+                }),
+            )
+            .align_right(control::ICON_BUTTON)
+            .padding(3.6)
+        });
         right = right
-            .push(icon_button("notifications", false).on_press(Message::Nothing))
+            .push(stack![bell].push(dot))
             .push(space().width(4))
             .push(self.status_pill())
             .push(

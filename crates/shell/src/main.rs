@@ -18,6 +18,7 @@ mod surfaces {
     use tau_shell::feed::Event;
     use tau_shell::hotkeys::{self, Hotkeys};
     use tau_shell::launcher::{self, Launcher};
+    use tau_shell::notifications::{self, Effect, Notifications};
     use tau_shell::osd::{self, Osd};
     use tau_shell::power::{self, PowerMenu};
     use tau_shell::run::start;
@@ -33,6 +34,7 @@ mod surfaces {
         Power(power::Message),
         Control(control::Message),
         Launcher(launcher::Message),
+        Notes(notifications::Message),
         Hotkeys(hotkeys::Message),
         /// The binds were read: the overlay can come.
         HotkeysRead(Option<Hotkeys>),
@@ -62,6 +64,12 @@ mod surfaces {
             id: Id,
             region: RegionActionCB,
         },
+        /// Give a surface another size.
+        Resize {
+            id: Id,
+            anchor: Anchor,
+            size: LayerSize,
+        },
         /// Say whether a surface takes the keyboard.
         Keyboard {
             id: Id,
@@ -86,6 +94,10 @@ mod surfaces {
                     Some(id),
                     ExWlShellCustomAction::SetInputRegion(region),
                 )),
+                Message::Resize { id, anchor, size } => Ok(ExWlShellCustomActionWithId::new(
+                    Some(id),
+                    ExWlShellCustomAction::LayoutChange { anchor, size },
+                )),
                 Message::Keyboard { id, takes } => Ok(ExWlShellCustomActionWithId::new(
                     Some(id),
                     ExWlShellCustomAction::KeyboardInteractivityChange(takes),
@@ -102,9 +114,10 @@ mod surfaces {
         Power,
         Control,
         Launcher,
+        History,
     }
 
-    const PANELS: [Panel; 3] = [Panel::Power, Panel::Control, Panel::Launcher];
+    const PANELS: [Panel; 4] = [Panel::Power, Panel::Control, Panel::Launcher, Panel::History];
 
     /// A drawer's surface, while it has one, and how far out it is.
     struct Drawer {
@@ -140,11 +153,15 @@ mod surfaces {
         /// Read anew every time it opens.
         launcher: Option<Launcher>,
         /// One for each of [`PANELS`], in that order.
-        drawers: [Drawer; 3],
+        drawers: [Drawer; 4],
         /// The drawer that is out and takes clicks and keys.
         out: Option<Panel>,
         /// The see-through surface over the hole that catches the click beside it.
         catcher: Option<Id>,
+        /// What programs have to say: the cards on the screen and the history.
+        notes: Notifications,
+        /// The surface the cards are on, while there are any.
+        cards: Option<Id>,
         /// The line that says the volume changed.
         osd: Option<Osd>,
         osd_drawer: Drawer,
@@ -226,7 +243,9 @@ mod surfaces {
                 control: None,
                 facts: Facts::default(),
                 launcher: None,
-                drawers: [Drawer::away(), Drawer::away(), Drawer::away()],
+                drawers: [Drawer::away(), Drawer::away(), Drawer::away(), Drawer::away()],
+                notes: Notifications::new(),
+                cards: None,
                 out: None,
                 catcher: None,
                 osd: None,
@@ -255,6 +274,7 @@ mod surfaces {
                 || self.catcher == Some(id)
                 || self.osd_drawer.surface == Some(id)
                 || self.hotkeys_surface == Some(id)
+                || self.cards == Some(id)
                 || self.panel_on(id).is_some()
         }
 
@@ -267,6 +287,7 @@ mod surfaces {
                     ControlCenter::made_up(self.bar.status, None, None, None, None).shape()
                 }
                 (Panel::Launcher, _) => launcher::shape(),
+                (Panel::History, _) => self.notes.shape(),
             }
         }
 
@@ -332,6 +353,24 @@ mod surfaces {
                         KeyboardInteractivity::Exclusive,
                     )
                 }
+                Panel::History => {
+                    // looking at it is seeing them all
+                    self.notes.seen();
+                    self.bar.missed = 0;
+                    self.bar.history_open = true;
+                    let margin = Margin {
+                        top: notifications::OFFSET as i32,
+                        right: 0,
+                        bottom: 0,
+                        left: 0,
+                    };
+                    (
+                        Anchor::Right | Anchor::Top,
+                        margin,
+                        "tau-history",
+                        KeyboardInteractivity::OnDemand,
+                    )
+                }
             };
             let size = self.shape(panel).surface();
             self.out = Some(panel);
@@ -382,6 +421,7 @@ mod surfaces {
             match panel {
                 Panel::Power => self.bar.power_open = false,
                 Panel::Control => self.bar.control_open = false,
+                Panel::History => self.bar.history_open = false,
                 Panel::Launcher => {}
             }
             if self.out == Some(panel) {
@@ -459,6 +499,73 @@ mod surfaces {
             Task::batch([Task::done(Message::Open { id, settings }), wait, moving(millis)])
         }
 
+        /// Only the cards take clicks; between and beside them the windows do.
+        fn cards_take_clicks(&self) -> Task<Message> {
+            let Some(id) = self.cards else {
+                return Task::none();
+            };
+            let places = self.notes.places();
+            Task::done(Message::Input {
+                id,
+                region: RegionActionCB::new(move |region| {
+                    for place in &places {
+                        let _ = region.add(
+                            place.x as i32,
+                            place.y as i32,
+                            place.width as i32,
+                            place.height as i32,
+                        );
+                    }
+                }),
+            })
+        }
+
+        /// Does what the notifications asked for after they were told something.
+        fn after(&mut self, effects: Vec<Effect>) -> Task<Message> {
+            self.bar.missed = self.notes.missed;
+            let mut tasks = Vec::new();
+            for effect in effects {
+                match effect {
+                    Effect::After(millis, message) => tasks.push(later(millis, Message::Notes(message))),
+                    Effect::Move(millis) => tasks.push(moving(millis)),
+                    // the surface is as large as the cards on it: it comes with the
+                    // first, changes with each, and goes with the last
+                    Effect::Changed => {
+                        let size = self.notes.surface();
+                        let size = LayerSize::px(size.width as u32, size.height as u32);
+                        let anchor = Anchor::Top | Anchor::Right;
+                        match (self.cards, self.notes.any_cards()) {
+                            (None, true) => {
+                                let id = Id::unique();
+                                self.cards = Some(id);
+                                let settings = NewLayerShellSettings {
+                                    size,
+                                    // over fullscreen windows too
+                                    layer: Layer::Overlay,
+                                    anchor,
+                                    exclusive_zone: Some(0),
+                                    keyboard_interactivity: KeyboardInteractivity::None,
+                                    namespace: Some("tau-notifications".to_string()),
+                                    ..NewLayerShellSettings::default()
+                                };
+                                tasks.push(Task::done(Message::Open { id, settings }));
+                            }
+                            (Some(id), true) => tasks.push(
+                                Task::done(Message::Resize { id, anchor, size })
+                                    .chain(self.cards_take_clicks()),
+                            ),
+                            (Some(id), false) => {
+                                self.cards = None;
+                                tasks.push(Task::done(Message::Remove(id)));
+                            }
+                            (None, false) => {}
+                        }
+                    }
+                }
+            }
+            Task::batch(tasks)
+        }
+
         /// Whether the overlay with every key is there to stay.
         fn hotkeys_out(&self) -> bool {
             self.hotkeys_surface.is_some() && !self.hotkeys_leaving
@@ -489,6 +596,7 @@ mod surfaces {
                 Part::PowerMenu => Some(Panel::Power),
                 Part::ControlCenter => Some(Panel::Control),
                 Part::Launcher => Some(Panel::Launcher),
+                Part::Notifications => Some(Panel::History),
                 _ => None,
             };
             match call {
@@ -523,9 +631,18 @@ mod surfaces {
                 Message::Bar(FromBar::Power) => self.toggle(Panel::Power),
                 Message::Bar(FromBar::Control) => self.toggle(Panel::Control),
                 Message::Bar(FromBar::Launcher) => self.toggle(Panel::Launcher),
+                Message::Bar(FromBar::Bell) => self.toggle(Panel::History),
+                Message::Notes(message) => {
+                    let effects = self.notes.update(message);
+                    self.after(effects)
+                }
                 Message::Bar(FromBar::Feed(Event::Call(call))) => self.call(call),
                 Message::Bar(message) => {
                     let before = self.bar.status.volume;
+                    // the clock's minute also makes the notifications' ages older
+                    if matches!(message, FromBar::Feed(Event::Clock { .. })) {
+                        self.notes.update(notifications::Message::Tick);
+                    }
                     let mut task = self.bar.update(message).map(Message::Bar);
                     // A new volume shows as a line at the bottom. Not what the desktop
                     // settles on while it starts, and not while the control center, whose
@@ -597,6 +714,7 @@ mod surfaces {
                         Panel::Power => self.power.reset(),
                         Panel::Control => self.control = None,
                         Panel::Launcher => self.launcher = None,
+                        Panel::History => {}
                     }
                     surface.map_or_else(Task::none, |id| Task::done(Message::Remove(id)))
                 }
@@ -671,6 +789,7 @@ mod surfaces {
                         }),
                     })
                 }
+                Message::Shown(id) if self.cards == Some(id) => self.cards_take_clicks(),
                 Message::Shown(id) => match self.panel_on(id) {
                     // the launcher's field takes the typing as soon as it is there
                     Some(Panel::Launcher) => {
@@ -680,6 +799,7 @@ mod surfaces {
                     None => Task::none(),
                 },
                 Message::Open { .. }
+                | Message::Resize { .. }
                 | Message::Remove(_)
                 | Message::Input { .. }
                 | Message::Keyboard { .. } => Task::none(),
@@ -690,6 +810,7 @@ mod surfaces {
             if let Some(panel) = self.panel_on(window) {
                 let slide = &self.drawers[panel as usize].slide;
                 return match (panel, &self.control, &self.launcher) {
+                    (Panel::History, _, _) => self.notes.history_view(slide).map(Message::Notes),
                     (Panel::Power, _, _) => self.power.view(slide).map(Message::Power),
                     (Panel::Control, Some(center), _) => center.view(slide).map(Message::Control),
                     (Panel::Launcher, _, Some(launcher)) => launcher.view(slide).map(Message::Launcher),
@@ -700,6 +821,9 @@ mod surfaces {
                 return mouse_area(space().width(iced::Fill).height(iced::Fill))
                     .on_press(Message::Dismiss)
                     .into();
+            }
+            if self.cards == Some(window) {
+                return self.notes.cards().map(Message::Notes);
             }
             if self.hotkeys_surface == Some(window) {
                 return match &self.hotkeys {
@@ -721,7 +845,9 @@ mod surfaces {
         }
 
         fn subscription(&self) -> iced::Subscription<Message> {
-            let bar = self.bar.subscription().map(Message::Bar);
+            let heard = iced::Subscription::run(tau_shell::bus::heard)
+                .map(|heard| Message::Notes(notifications::Message::Heard(heard)));
+            let bar = iced::Subscription::batch([self.bar.subscription().map(Message::Bar), heard]);
             match self.out {
                 None => bar,
                 // the launcher has keys of its own, Escape among them
