@@ -10,9 +10,9 @@
 TauOS is based on Arch Linux and Hyprland. The desktop, the apps and the installer are
 written from scratch in Rust.
 
-> Early. The ISO starts a graphical installer, and the installed system boots into Hyprland
-> with a bar, a launcher and a terminal. The login screen, the settings and the apps are
-> not there yet.
+> Early. The ISO starts a graphical installer. The installed system boots into a login
+> screen and a desktop on Hyprland with a bar, a launcher, quick settings, notifications
+> and a dashboard. The settings and the apps are not there yet.
 
 ## Planned
 
