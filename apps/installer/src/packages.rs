@@ -1,4 +1,4 @@
-use crate::{Filesystem, Gpu, Plan};
+use crate::{Bootloader, Filesystem, Gpu, Plan};
 
 const BASE: &[&str] = &[
     "base",
@@ -7,7 +7,6 @@ const BASE: &[&str] = &[
     // both: the initramfs loads the one that fits the CPU
     "amd-ucode",
     "intel-ucode",
-    "limine",
     "efibootmgr",
     "dosfstools",
     "networkmanager",
@@ -68,6 +67,12 @@ pub fn packages(plan: &Plan) -> Vec<String> {
     let headers = format!("{}-headers", plan.kernel);
     if plan.gpu == Gpu::Nvidia {
         list.push(&headers);
+    }
+    match plan.bootloader {
+        Bootloader::Limine => list.push("limine"),
+        Bootloader::Grub => list.push("grub"),
+        // comes with systemd
+        Bootloader::SystemdBoot => {}
     }
     match plan.filesystem {
         Filesystem::Btrfs => list.extend(["btrfs-progs", "snapper", "snap-pac"]),

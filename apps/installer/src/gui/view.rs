@@ -10,7 +10,7 @@ use tau_ui::{Element, Look, font, icon as glyph, radius, space as gap, style};
 use super::places::{KEYBOARDS, LANGUAGES};
 use super::{App, Message, Page, Slot, missing};
 use crate::catalog::{self, Program};
-use crate::{DiskKind, Filesystem};
+use crate::{Bootloader, DiskKind, Filesystem, Firmware};
 
 /// The ids of the fields the window moves the typing to by itself.
 pub const USER: &str = "user";
@@ -382,6 +382,27 @@ fn disk(app: &App) -> Element<'_, Message> {
             .on_press(Message::Filesystem(kind))
         };
 
+    let uefi = app.system.firmware == Firmware::Uefi;
+    let bootloader = |kind: Bootloader,
+                      name: &'static str,
+                      word: Option<&'static str>,
+                      about: &'static str,
+                      works: bool| {
+        choice(
+            app.answers.bootloader == kind,
+            column![
+                Row::new()
+                    .push(text(name).font(font::strong()).size(15))
+                    .push(word.map(tag))
+                    .spacing(gap::NORMAL)
+                    .align_y(Alignment::Center),
+                hint(about)
+            ]
+            .spacing(3),
+        )
+        .on_press_maybe(works.then_some(Message::Bootloader(kind)))
+    };
+
     let mut page = column![
         Column::with_children(disks).spacing(6),
         column![
@@ -401,6 +422,39 @@ fn disk(app: &App) -> Element<'_, Message> {
                 "ext4",
                 None,
                 "Plain and proven. No snapshots, so no way back after a bad update."
+            ),
+        ]
+        .spacing(gap::NORMAL),
+        column![
+            heading("Boot menu"),
+            hint("The first thing on the screen after switching on. It starts TauOS after three seconds.")
+        ]
+        .spacing(4),
+        row![
+            bootloader(
+                Bootloader::Limine,
+                "Limine",
+                Some("Recommended"),
+                "Small and fast. Its menu comes in the colors you pick.",
+                true
+            ),
+            bootloader(
+                Bootloader::Grub,
+                "GRUB",
+                None,
+                "The one most guides are written for. Its menu comes in your colors too.",
+                true
+            ),
+            bootloader(
+                Bootloader::SystemdBoot,
+                "systemd-boot",
+                None,
+                if uefi {
+                    "The plainest: white text on black, nothing to theme."
+                } else {
+                    "Not on this computer: it starts the older way (BIOS)."
+                },
+                uefi
             ),
         ]
         .spacing(gap::NORMAL),
@@ -828,6 +882,15 @@ fn summary(app: &App) -> Element<'_, Message> {
         column![
             line("Disk", on.clone()),
             line("File system", filesystem.to_string()),
+            line(
+                "Boot menu",
+                match answers.bootloader {
+                    Bootloader::Limine => "Limine",
+                    Bootloader::Grub => "GRUB",
+                    Bootloader::SystemdBoot => "systemd-boot",
+                }
+                .to_string()
+            ),
             line("User", login),
             line("Computer", answers.hostname.clone()),
             line("Keyboard", keyboard.to_string()),

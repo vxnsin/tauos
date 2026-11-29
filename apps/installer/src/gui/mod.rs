@@ -12,7 +12,7 @@ use iced::{Subscription, Task};
 use tau_theme::{Picks, Theme};
 use tau_ui::Look;
 
-use crate::{Answers, Disk, DiskKind, Filesystem, Firmware, Gpu, Plan, Problem, System, steps};
+use crate::{Answers, Bootloader, Disk, DiskKind, Filesystem, Firmware, Gpu, Plan, Problem, System, steps};
 
 /// How many lines of what the commands print are kept to look at.
 const LOG_LINES: usize = 400;
@@ -115,6 +115,7 @@ pub enum Message {
     Zone(String),
     Disk(String),
     Filesystem(Filesystem),
+    Bootloader(Bootloader),
     Encrypt(bool),
     Passphrase(String),
     PassphraseAgain(String),
@@ -209,7 +210,7 @@ pub fn missing(app: &App, page: Page) -> Vec<String> {
         .filter(|problem| {
             let on = match problem {
                 Problem::NoDisk | Problem::UnknownDisk { .. } | Problem::DiskTooSmall { .. } => Page::Disk,
-                Problem::Passphrase => Page::Disk,
+                Problem::Passphrase | Problem::Bootloader => Page::Disk,
                 Problem::User | Problem::Password | Problem::Hostname => Page::User,
                 Problem::Locale | Problem::Timezone => Page::Region,
                 Problem::Keymap | Problem::Keyboard => Page::Keyboard,
@@ -223,6 +224,9 @@ pub fn missing(app: &App, page: Page) -> Vec<String> {
             Problem::NoDisk => "Pick the disk to install on.".to_string(),
             Problem::DiskTooSmall { gib, .. } => format!("This disk has {gib} GiB, TauOS needs 20."),
             Problem::Passphrase => "Type a passphrase for the encryption.".to_string(),
+            Problem::Bootloader => {
+                "systemd-boot does not work on this computer. Pick Limine or GRUB.".to_string()
+            }
             Problem::User => {
                 "The user name starts with a letter, then lowercase letters, digits, - and _.".to_string()
             }
@@ -452,6 +456,7 @@ impl App {
             }
             Message::Disk(path) => self.answers.disk = path,
             Message::Filesystem(filesystem) => self.answers.filesystem = filesystem,
+            Message::Bootloader(bootloader) => self.answers.bootloader = bootloader,
             Message::Encrypt(on) => {
                 self.encrypt = on;
                 if on {

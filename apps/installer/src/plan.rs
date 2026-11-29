@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::Path;
 
 use crate::catalog::{self, Program};
-use crate::{Answers, Filesystem, Gpu, partition};
+use crate::{Answers, Bootloader, Filesystem, Gpu, partition};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// Smaller than this and a desktop with a few snapshots does not fit.
@@ -196,6 +196,8 @@ pub enum Problem {
     Browser,
     /// A program the catalog does not have.
     Program(String),
+    /// A bootloader this machine cannot start with.
+    Bootloader,
 }
 
 impl fmt::Display for Problem {
@@ -224,6 +226,10 @@ impl fmt::Display for Problem {
             Problem::KernelParams => write!(f, "kernel-params: plain text on one line"),
             Problem::Layout => write!(f, "layout: tile, canvas or desk"),
             Problem::Theme => write!(f, "theme: a theme id like nebula"),
+            Problem::Bootloader => write!(
+                f,
+                "bootloader: systemd-boot needs UEFI, and this machine starts the older way. Take limine or grub"
+            ),
             Problem::Terminal => write!(f, "terminal: alacritty, kitty or ghostty"),
             Problem::Browser => write!(f, "browser: firefox, chromium, vivaldi, librewolf or none"),
             Problem::Program(id) => write!(f, "programs: there is no {id}"),
@@ -246,6 +252,9 @@ pub struct Plan {
     /// name it before the partition exists.
     pub root_uuid: String,
     pub filesystem: Filesystem,
+    pub bootloader: Bootloader,
+    /// The colors the boot menu is drawn in: the picked theme's.
+    pub tones: tau_theme::Tones,
     pub encryption: Option<String>,
     pub hostname: String,
     pub user: String,
@@ -373,6 +382,9 @@ impl Plan {
         if !["tile", "canvas", "desk"].contains(&answers.layout.as_str()) {
             problems.push(Problem::Layout);
         }
+        if answers.bootloader == Bootloader::SystemdBoot && system.firmware == Firmware::Bios {
+            problems.push(Problem::Bootloader);
+        }
         if !word(&answers.theme, "-") {
             problems.push(Problem::Theme);
         }
@@ -410,6 +422,8 @@ impl Plan {
             root_uuid: root_uuid.to_string(),
             disk,
             filesystem: answers.filesystem,
+            bootloader: answers.bootloader,
+            tones: crate::boot::tones(&answers.theme, answers.colors.as_ref()),
             encryption: answers.encryption,
             hostname: answers.hostname,
             user: answers.user,

@@ -1,0 +1,8 @@
+# A small install that starts with grub, for `tauos-forge vm starts`.
+disk = "/dev/vda"
+user = "tester"
+password = "tester"
+gpu = "generic"
+kernel-params = "console=ttyS0,115200"
+browser = "none"
+bootloader = "grub"

@@ -7,6 +7,8 @@ pub struct Answers {
     /// The whole disk to install on, like `/dev/nvme0n1`. Everything on it is erased.
     pub disk: String,
     pub filesystem: Filesystem,
+    /// What starts the system: `limine`, `grub` or `systemd-boot`.
+    pub bootloader: Bootloader,
     /// Encrypts the root partition with this passphrase.
     pub encryption: Option<String>,
     pub hostname: String,
@@ -49,6 +51,17 @@ pub enum Filesystem {
     Ext4,
 }
 
+/// The program the firmware starts, which shows the boot menu and starts the kernel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Bootloader {
+    #[default]
+    Limine,
+    Grub,
+    /// Only on machines that start with UEFI. Its menu is plain text.
+    SystemdBoot,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Gpu {
@@ -64,6 +77,7 @@ impl Default for Answers {
         Answers {
             disk: String::new(),
             filesystem: Filesystem::Btrfs,
+            bootloader: Bootloader::Limine,
             encryption: None,
             hostname: "tauos".to_string(),
             user: String::new(),

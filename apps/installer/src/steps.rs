@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::packages::packages;
-use crate::{Filesystem, Firmware, Gpu, Plan};
+use crate::{Bootloader, Filesystem, Firmware, Gpu, Plan, boot};
 
 /// Where the new system is put together.
 const TARGET: &str = "/mnt";
@@ -383,52 +383,120 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         });
     }
 
-    let entry = format!(
-        "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-{kernel}\n    cmdline: {cmdline}\n    module_path: boot():/initramfs-{kernel}.img\n",
-        kernel = plan.kernel,
-        cmdline = cmdline(plan),
-    );
-    let mut bootloader = vec![write("/boot/limine.conf", entry)];
-    match plan.firmware {
-        Firmware::Uefi => {
-            let efi = format!("{TARGET}/usr/share/limine/BOOTX64.EFI");
-            bootloader.push(run(
-                "install",
-                ["-D", &efi, &format!("{TARGET}/boot/EFI/limine/BOOTX64.EFI")],
-            ));
-            // also where firmware looks without being told, for machines that forget their boot entries
-            bootloader.push(run(
-                "install",
-                ["-D", &efi, &format!("{TARGET}/boot/EFI/BOOT/BOOTX64.EFI")],
-            ));
-            bootloader.push(run(
-                "efibootmgr",
-                [
-                    "--create",
-                    "--disk",
-                    disk,
-                    "--part",
-                    "1",
-                    "--label",
-                    "TauOS",
-                    "--loader",
-                    "\\EFI\\limine\\BOOTX64.EFI",
-                    "--unicode",
-                ],
-            ));
+    let kernel_line = cmdline(plan);
+    let bootloader = match plan.bootloader {
+        Bootloader::Limine => {
+            let mut actions = vec![write(
+                "/boot/limine.conf",
+                boot::limine_conf(&plan.tones, &plan.kernel, &kernel_line),
+            )];
+            match plan.firmware {
+                Firmware::Uefi => {
+                    let efi = format!("{TARGET}/usr/share/limine/BOOTX64.EFI");
+                    actions.push(run(
+                        "install",
+                        ["-D", &efi, &format!("{TARGET}/boot/EFI/limine/BOOTX64.EFI")],
+                    ));
+                    // also where firmware looks without being told, for machines that forget their boot entries
+                    actions.push(run(
+                        "install",
+                        ["-D", &efi, &format!("{TARGET}/boot/EFI/BOOT/BOOTX64.EFI")],
+                    ));
+                    actions.push(run(
+                        "efibootmgr",
+                        [
+                            "--create",
+                            "--disk",
+                            disk,
+                            "--part",
+                            "1",
+                            "--label",
+                            "TauOS",
+                            "--loader",
+                            "\\EFI\\limine\\BOOTX64.EFI",
+                            "--unicode",
+                        ],
+                    ));
+                }
+                Firmware::Bios => {
+                    actions.push(run(
+                        "install",
+                        [
+                            "-D",
+                            &format!("{TARGET}/usr/share/limine/limine-bios.sys"),
+                            &format!("{TARGET}/boot/limine/limine-bios.sys"),
+                        ],
+                    ));
+                    actions.push(chroot(["limine", "bios-install", disk, "3"]));
+                }
+            }
+            actions
         }
-        Firmware::Bios => {
-            bootloader.push(run(
-                "install",
-                [
-                    "-D",
-                    &format!("{TARGET}/usr/share/limine/limine-bios.sys"),
-                    &format!("{TARGET}/boot/limine/limine-bios.sys"),
-                ],
+        Bootloader::Grub => {
+            let theme = boot::GRUB_THEME;
+            let mut actions = vec![match plan.firmware {
+                Firmware::Uefi => chroot([
+                    "grub-install",
+                    "--target=x86_64-efi",
+                    "--efi-directory=/boot",
+                    "--boot-directory=/boot",
+                    "--bootloader-id=TauOS",
+                ]),
+                Firmware::Bios => {
+                    chroot(["grub-install", "--target=i386-pc", "--boot-directory=/boot", disk])
+                }
+            }];
+            if plan.firmware == Firmware::Uefi {
+                // also where firmware looks without being told, for machines that forget their boot entries
+                actions.push(chroot([
+                    "grub-install",
+                    "--target=x86_64-efi",
+                    "--efi-directory=/boot",
+                    "--boot-directory=/boot",
+                    "--removable",
+                ]));
+            }
+            actions.push(write(
+                &format!("{theme}/theme.txt"),
+                boot::grub_theme(&plan.tones),
             ));
-            bootloader.push(chroot(["limine", "bios-install", disk, "3"]));
+            // the pill behind the picked entry: pictures, which go in through a command
+            for (name, picture) in boot::grub_pill(&plan.tones) {
+                actions.push(run_with_stdin(
+                    "sh",
+                    ["-c", &format!("base64 -d > {TARGET}{theme}/{name}")],
+                    boot::base64(&picture),
+                ));
+            }
+            for (file, name, size, from) in boot::GRUB_FONTS {
+                actions.push(chroot([
+                    "grub-mkfont",
+                    "-s",
+                    size,
+                    "-n",
+                    name,
+                    "-o",
+                    &format!("{theme}/{file}"),
+                    from,
+                ]));
+            }
+            actions.push(write("/etc/default/grub", boot::grub_default(&kernel_line)));
+            actions.push(write(
+                "/boot/grub/grub.cfg",
+                boot::grub_cfg(&plan.kernel, &kernel_line),
+            ));
+            actions
         }
-    }
+        // its menu is plain text: there is nothing to color
+        Bootloader::SystemdBoot => vec![
+            chroot(["bootctl", "install", "--esp-path=/boot"]),
+            write("/boot/loader/loader.conf", boot::loader_conf()),
+            write(
+                "/boot/loader/entries/tauos.conf",
+                boot::loader_entry(&plan.kernel, &kernel_line),
+            ),
+        ],
+    };
     steps.push(Step {
         title: "Installing the bootloader",
         actions: bootloader,
@@ -737,10 +805,72 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        assert_eq!(
-            entry,
-            "timeout: 3\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-linux-tau\n    cmdline: root=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 rw nvidia-drm.modeset=1 console=ttyS0 quiet\n    module_path: boot():/initramfs-linux-tau.img\n"
+        assert!(entry.starts_with("timeout: 3\ninterface_branding: TauOS\n"));
+        assert!(entry.ends_with(
+            "\n\n/TauOS\n    protocol: linux\n    path: boot():/vmlinuz-linux-tau\n    cmdline: root=PARTUUID=6f2b1c0e-8a4d-4e7b-9c31-5d2a7f0b9e44 rw nvidia-drm.modeset=1 console=ttyS0 quiet\n    module_path: boot():/initramfs-linux-tau.img\n"
+        ));
+    }
+
+    #[test]
+    fn each_bootloader_is_installed_its_own_way() {
+        let with = |bootloader: Bootloader, system: &System| {
+            lines(&plan(
+                Answers {
+                    bootloader,
+                    ..answers()
+                },
+                system,
+            ))
+        };
+        let bios = System {
+            firmware: Firmware::Bios,
+            ..system()
+        };
+
+        let grub = with(Bootloader::Grub, &system());
+        let at = |line: &str| {
+            grub.iter()
+                .position(|l| l.starts_with(line))
+                .unwrap_or_else(|| panic!("{line} is missing"))
+        };
+        assert!(grub.contains(&"arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --boot-directory=/boot --bootloader-id=TauOS".to_string()));
+        assert!(grub.iter().any(|line| line.ends_with("--removable")));
+        // the theme's folder is made by its first file, before the pictures go into it
+        assert!(
+            at("write /mnt/boot/grub/themes/tauos/theme.txt")
+                < at("sh -c 'base64 -d > /mnt/boot/grub/themes/tauos/select_w.png'")
         );
+        assert!(grub.contains(&"arch-chroot /mnt grub-mkfont -s 34 -n 'TauOS Title' -o /boot/grub/themes/tauos/title.pf2 /usr/share/fonts/TTF/Rubik-Regular.ttf".to_string()));
+        assert!(at("write /mnt/boot/grub/grub.cfg") > at("arch-chroot /mnt grub-mkfont"));
+        assert!(!grub.iter().any(|line| line.contains("limine")));
+        let old = with(Bootloader::Grub, &bios);
+        assert!(old.contains(
+            &"arch-chroot /mnt grub-install --target=i386-pc --boot-directory=/boot /dev/nvme0n1".to_string()
+        ));
+        assert!(!old.iter().any(|line| line.contains("--removable")));
+
+        let plain = with(Bootloader::SystemdBoot, &system());
+        assert!(plain.contains(&"arch-chroot /mnt bootctl install --esp-path=/boot".to_string()));
+        assert!(
+            plain
+                .iter()
+                .any(|line| line.starts_with("write /mnt/boot/loader/entries/tauos.conf"))
+        );
+        assert!(
+            !plain
+                .iter()
+                .any(|line| line.contains("limine") || line.contains("grub"))
+        );
+        // it cannot start a machine that has no UEFI
+        let refused = Plan::new(
+            Answers {
+                bootloader: Bootloader::SystemdBoot,
+                ..answers()
+            },
+            &bios,
+            UUID,
+        );
+        assert_eq!(refused.unwrap_err(), [crate::Problem::Bootloader]);
     }
 
     #[test]
