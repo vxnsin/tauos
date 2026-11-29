@@ -1,0 +1,31 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=glint
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Wallpaper engine for Wayland: pictures, videos and Wallpaper Engine scenes, drawn with Vulkan"
+arch=(x86_64)
+url="https://github.com/vxnsin/glint"
+license=(MIT)
+depends=(ffmpeg fontconfig freetype2 gcc-libs glslang harfbuzz lz4 ncurses libpipewire quickjs-ng
+         sdbus-cpp vulkan-icd-loader wayland)
+source=("$url/releases/download/v$pkgver/glint-$pkgver-linux-x86_64.tar.gz")
+sha256sums=(5b12f3a3646cd8ff03c78cab90ae8a3cce8cf7f73dc01c80579cfabccf262ed5)
+
+package() {
+  cd "glint-$pkgver-linux-x86_64"
+  install -Dm0755 bin/glint "$pkgdir/usr/bin/glint"
+  install -Dm0644 share/icons/hicolor/scalable/apps/glint.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/glint.svg"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm0644 /dev/stdin "$pkgdir/usr/share/applications/glint.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Glint
+GenericName=Wallpapers
+Comment=Pick moving wallpapers and change their settings
+Exec=glint
+Icon=glint
+Terminal=true
+Categories=Utility;
+DESKTOP
+}

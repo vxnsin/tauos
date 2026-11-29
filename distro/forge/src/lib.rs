@@ -213,6 +213,7 @@ mod tests {
         assert_eq!(
             names,
             [
+                "glint",
                 "goxlr-utility",
                 "millennium",
                 "spicetify-cli",

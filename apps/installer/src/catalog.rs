@@ -169,6 +169,15 @@ pub const GROUPS: &[Group] = &[
         ],
     },
     Group {
+        name: "Wallpapers",
+        programs: &[program(
+            "glint",
+            "Moving wallpapers",
+            "glint: videos and Wallpaper Engine scenes from the Steam Workshop behind the windows. Needs a real graphics card; without it you still pick pictures.",
+            &["glint"],
+        )],
+    },
+    Group {
         name: "Devices",
         programs: &[
             program(
