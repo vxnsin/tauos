@@ -6,6 +6,7 @@ use iced::Settings;
 use iced_test::Simulator;
 use tau_shell::apps::App;
 use tau_shell::launcher::{Launcher, Message, surface};
+use tau_ui::drawer::Slide;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -40,11 +41,19 @@ fn main() {
         fonts: fonts.into_iter().map(Into::into).collect(),
         ..Settings::default()
     };
-    let mut window = Simulator::with_size(settings, surface(), launcher.view());
-    let _ = std::fs::remove_file(to.join("launcher-wgpu.png"));
-    window
-        .snapshot(&launcher.look)
-        .expect("the launcher draws")
-        .matches_image(to.join("launcher"))
-        .expect("the picture is written");
+    // all the way out, and at two moments of its way
+    let moments = [
+        ("launcher", Slide::out()),
+        ("launcher-opening", Slide::held(0.6, false)),
+        ("launcher-closing", Slide::held(0.75, true)),
+    ];
+    for (name, slide) in moments {
+        let mut window = Simulator::with_size(settings.clone(), surface(), launcher.view(&slide));
+        let _ = std::fs::remove_file(to.join(format!("{name}-wgpu.png")));
+        window
+            .snapshot(&launcher.look)
+            .expect("the launcher draws")
+            .matches_image(to.join(name))
+            .expect("the picture is written");
+    }
 }

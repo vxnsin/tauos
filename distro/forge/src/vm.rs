@@ -436,10 +436,10 @@ pub fn window(iso: &Path, dir: &Path) -> Result<Vec<PathBuf>, String> {
         let mut qmp = Qmp::connect(&socket)?;
         std::thread::sleep(60 * second);
         shoot(&mut qmp, "10-login")?;
+        // the login screen knows who logs in: the password and Enter are all it takes
         qmp.write(WINDOW_USER)?;
-        qmp.press(&["ret"])?;
-        std::thread::sleep(2 * second);
-        qmp.write(WINDOW_USER)?;
+        std::thread::sleep(second);
+        shoot(&mut qmp, "10b-password")?;
         qmp.press(&["ret"])?;
         std::thread::sleep(30 * second);
         shoot(&mut qmp, "11-desktop")?;
@@ -587,8 +587,99 @@ pub fn boot(
             eprintln!("tauos-forge: {err}");
         }
 
+        // the power menu, opened and closed by the command that talks to the shell
+        console.ask("tau shell toggle power-menu; sleep 4", minute)?;
+        if !console
+            .ask("hyprctl -i 0 layers | grep -c 'tau-menu\\|tau-catch'", minute)?
+            .contains('2')
+        {
+            failed.push("the power menu opens".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("power.png")) {
+            eprintln!("tauos-forge: {err}");
+        }
+        console.ask("tau shell toggle power-menu; sleep 3", minute)?;
+        if console
+            .ask(
+                "hyprctl -i 0 layers | grep -q tau-menu && echo still-$((1+1))",
+                minute,
+            )?
+            .contains("still-2")
+        {
+            failed.push("the power menu closes".to_string());
+        }
+
+        // a change of the volume shows as a line at the bottom, where there is sound
+        let sound = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.4 && sleep 1 && wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.6 && sleep 1.2 && echo sound-$((1+1))";
+        if console.ask(sound, minute)?.contains("sound-2") {
+            if !console
+                .ask("hyprctl -i 0 layers | grep -c tau-osd", minute)?
+                .contains('1')
+            {
+                failed.push("the volume line shows".to_string());
+            }
+            if let Err(err) = qmp.screenshot(&dir.join("osd.png")) {
+                eprintln!("tauos-forge: {err}");
+            }
+            console.ask("sleep 3", minute)?;
+            if console
+                .ask(
+                    "hyprctl -i 0 layers | grep -q tau-osd && echo still-$((1+1))",
+                    minute,
+                )?
+                .contains("still-2")
+            {
+                failed.push("the volume line goes again".to_string());
+            }
+        }
+
+        // the control center: it takes the power menu's place, and Escape is not needed
+        console.ask(
+            "tau shell toggle power-menu; tau shell toggle control-center; sleep 4",
+            minute,
+        )?;
+        let layers = console.ask("hyprctl -i 0 layers", minute)?;
+        if !layers.contains("tau-control") || layers.contains("tau-menu") {
+            failed.push("the control center opens in the power menu's place".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("control.png")) {
+            eprintln!("tauos-forge: {err}");
+        }
+        console.ask("tau shell close control-center; sleep 3", minute)?;
+        if console
+            .ask(
+                "hyprctl -i 0 layers | grep -q 'tau-control\\|tau-catch' && echo still-$((1+1))",
+                minute,
+            )?
+            .contains("still-2")
+        {
+            failed.push("the control center closes".to_string());
+        }
+
+        // every key at a glance, over everything
+        console.ask("tau shell toggle hotkeys; sleep 4", minute)?;
+        if !console
+            .ask("hyprctl -i 0 layers | grep -c tau-hotkeys", minute)?
+            .contains('1')
+        {
+            failed.push("the hotkey overlay opens".to_string());
+        }
+        if let Err(err) = qmp.screenshot(&dir.join("hotkeys.png")) {
+            eprintln!("tauos-forge: {err}");
+        }
+        console.ask("tau shell toggle hotkeys; sleep 3", minute)?;
+        if console
+            .ask(
+                "hyprctl -i 0 layers | grep -q tau-hotkeys && echo still-$((1+1))",
+                minute,
+            )?
+            .contains("still-2")
+        {
+            failed.push("the hotkey overlay closes".to_string());
+        }
+
         // the launcher, opened the way Super+Space opens it, and closed the same way
-        let open = "hyprctl -i 0 dispatch 'hl.dsp.exec_cmd(\"tau-shell launcher\")'; sleep 6";
+        let open = "tau shell toggle launcher; sleep 4";
         console.ask(open, minute)?;
         if !console
             .ask("hyprctl -i 0 layers | grep -c tau-launcher", minute)?

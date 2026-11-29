@@ -3574,6 +3574,7 @@ dependencies = [
  "iced_test",
  "tau-config",
  "tau-hypr",
+ "tau-ipc",
  "tau-theme",
  "tau-ui",
 ]

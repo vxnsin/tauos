@@ -1,11 +1,11 @@
 //! The launcher: type a few letters, press Enter, the program starts. Super+Space opens
-//! it, Escape or Super+Space again closes it.
+//! it, Escape or Super+Space again closes it. It is a drawer out of the bottom of the frame.
 
 use iced::keyboard::Key;
 use iced::keyboard::key::Named;
 use iced::widget::{Column, Id, button, column, container, operation, row, space, text};
 use iced::{Alignment, Background, Border, Fill, Size, Subscription, Task, event, keyboard};
-use tau_ui::drawer::{Edge, Shape, drawer};
+use tau_ui::drawer::{Edge, Shape, Slide, drawer};
 use tau_ui::widget::{app_tile, field, hint, icon};
 use tau_ui::{Element, Look, control, font, icon_size, padding, radius, size, style};
 
@@ -57,24 +57,44 @@ pub enum Message {
     Close,
 }
 
-// The launcher never asks the layer shell for anything after it is up
-#[cfg(target_os = "linux")]
-impl TryInto<iced_exwlshell::actions::ExWlShellCustomActionWithId> for Message {
-    type Error = Message;
+/// What the frame does after the launcher was told something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    None,
+    /// Take the launcher in.
+    Close,
+}
 
-    fn try_into(self) -> Result<iced_exwlshell::actions::ExWlShellCustomActionWithId, Message> {
-        Err(self)
-    }
+/// Puts the typing into the search field.
+pub fn focus<Message: Send + 'static>() -> Task<Message> {
+    operation::focus(Id::new(SEARCH))
+}
+
+/// The keys the launcher takes while it is out, also the ones the search field has taken
+/// for itself.
+pub fn keys() -> Subscription<Message> {
+    event::listen_with(|event, status, _window| {
+        let iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event else {
+            return None;
+        };
+        match key {
+            Key::Named(Named::Escape) => Some(Message::Close),
+            Key::Named(Named::ArrowUp) => Some(Message::Move(-1)),
+            Key::Named(Named::ArrowDown) => Some(Message::Move(1)),
+            // the field sends its own Run when Enter is pressed in it
+            Key::Named(Named::Enter) if status == event::Status::Ignored => Some(Message::Run),
+            _ => None,
+        }
+    })
 }
 
 impl Launcher {
-    /// With the programs of this machine, and the typing in the search field.
-    pub fn boot() -> (Launcher, Task<Message>) {
+    /// With the programs of this machine, as they are now.
+    pub fn read(look: Look) -> Launcher {
         let settings = tau_config::Paths::from_env()
             .and_then(|paths| tau_config::Settings::load(&paths.settings()).ok())
             .unwrap_or_default();
-        let launcher = Launcher::with(crate::bar::look(), apps::list(&apps::dirs()), settings.terminal);
-        (launcher, operation::focus(Id::new(SEARCH)))
+        Launcher::with(look, apps::list(&apps::dirs()), settings.terminal)
     }
 
     pub fn with(look: Look, apps: Vec<App>, terminal: String) -> Launcher {
@@ -129,7 +149,7 @@ impl Launcher {
         }
     }
 
-    pub fn update(&mut self, message: Message) -> Task<Message> {
+    pub fn update(&mut self, message: Message) -> Action {
         match message {
             Message::Query(query) => {
                 self.query = query;
@@ -141,35 +161,19 @@ impl Launcher {
             }
             Message::Run => {
                 self.start(self.selected);
-                std::process::exit(0);
+                return Action::Close;
             }
             Message::Pick(index) => {
                 self.start(index);
-                std::process::exit(0);
+                return Action::Close;
             }
-            Message::Close => std::process::exit(0),
+            Message::Close => return Action::Close,
         }
-        Task::none()
+        Action::None
     }
 
-    pub fn subscription(&self) -> Subscription<Message> {
-        // every key, also the ones the search field has taken for itself
-        event::listen_with(|event, status, _window| {
-            let iced::Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) = event else {
-                return None;
-            };
-            match key {
-                Key::Named(Named::Escape) => Some(Message::Close),
-                Key::Named(Named::ArrowUp) => Some(Message::Move(-1)),
-                Key::Named(Named::ArrowDown) => Some(Message::Move(1)),
-                // the field sends its own Run when Enter is pressed in it
-                Key::Named(Named::Enter) if status == event::Status::Ignored => Some(Message::Run),
-                _ => None,
-            }
-        })
-    }
-
-    pub fn view(&self) -> Element<'_, Message> {
+    /// The launcher, as far out of the edge as `slide` is.
+    pub fn view(&self, slide: &Slide) -> Element<'_, Message> {
         let found = self.found();
         let first = self.first_shown(found.len());
         let rows = found.iter().enumerate().skip(first).take(ROWS).map(|(i, app)| {
@@ -278,7 +282,7 @@ impl Launcher {
         .height(FOOTER);
 
         drawer(
-            shape(),
+            shape().sliding(slide),
             column![search, container(list).height(Fill), footer].spacing(12),
         )
     }
@@ -324,6 +328,14 @@ mod tests {
         let _ = launcher.update(Message::Move(1));
         let _ = launcher.update(Message::Move(1));
         assert_eq!(launcher.selected, 1);
+    }
+
+    #[test]
+    fn typing_keeps_it_out_and_escape_takes_it_in() {
+        let mut launcher = launcher();
+        assert_eq!(launcher.update(Message::Query("st".into())), Action::None);
+        assert_eq!(launcher.update(Message::Move(1)), Action::None);
+        assert_eq!(launcher.update(Message::Close), Action::Close);
     }
 
     #[test]

@@ -20,12 +20,20 @@ pub struct Bar {
     pub status: Status,
     /// The canvas layout is on, so its overview has a button.
     pub canvas: bool,
+    /// The power menu is out, so its button is drawn "on".
+    pub power_open: bool,
+    /// The control center is out, so the status pill is drawn "on".
+    pub control_open: bool,
 }
 
 #[derive(Clone, Debug)]
 pub enum Message {
     Feed(Event),
     Launcher,
+    /// The power button: whoever holds the bar opens or closes the menu.
+    Power,
+    /// The status pill: whoever holds the bar opens or closes the control center.
+    Control,
     /// A button whose part is not built yet.
     Nothing,
 }
@@ -57,11 +65,11 @@ pub fn look() -> Look {
 
 /// The icon for a volume from 0 to 1.
 pub fn volume_icon(volume: f32, muted: bool) -> &'static str {
-    if muted {
+    if muted || volume < 0.005 {
         "volume_off"
-    } else if volume <= 0.0 {
+    } else if volume < 0.34 {
         "volume_mute"
-    } else if volume < 0.5 {
+    } else if volume < 0.67 {
         "volume_down"
     } else {
         "volume_up"
@@ -103,6 +111,8 @@ impl Bar {
             date: String::new(),
             status: Status::default(),
             canvas: settings().layout == Layout::Canvas,
+            power_open: false,
+            control_open: false,
         }
     }
 
@@ -113,10 +123,14 @@ impl Bar {
                 self.date = date;
             }
             Message::Feed(Event::Status(status)) => self.status = status,
-            Message::Launcher => {
-                let _ = std::process::Command::new("tau-shell").arg("launcher").spawn();
+            // read the theme and the settings again; the other calls are for whoever holds
+            // the bar, which opens and closes the parts
+            Message::Feed(Event::Call(tau_ipc::ShellCall::Reload)) => {
+                self.look = look();
+                self.canvas = settings().layout == Layout::Canvas;
             }
-            Message::Nothing => {}
+            Message::Feed(Event::Call(_)) => {}
+            Message::Launcher | Message::Power | Message::Control | Message::Nothing => {}
         }
         Task::none()
     }
@@ -147,8 +161,8 @@ impl Bar {
         }
         button(pill(icons).style(|_: &Look| container::Style::default()))
             .padding(0)
-            .style(style::button::pill(false))
-            .on_press(Message::Nothing)
+            .style(style::button::pill(self.control_open))
+            .on_press(Message::Control)
             .into()
     }
 
@@ -190,8 +204,8 @@ impl Bar {
                 .padding(0)
                 .width(control::ICON_BUTTON)
                 .height(control::ICON_BUTTON)
-                .style(style::button::icon(false))
-                .on_press(Message::Nothing),
+                .style(style::button::icon(self.power_open))
+                .on_press(Message::Power),
             );
 
         // The sides in a row, the clock on top of it in the middle of the screen, whatever
@@ -217,8 +231,9 @@ mod tests {
     #[test]
     fn the_icons_say_what_the_numbers_say() {
         assert_eq!(volume_icon(0.8, false), "volume_up");
-        assert_eq!(volume_icon(0.2, false), "volume_down");
-        assert_eq!(volume_icon(0.0, false), "volume_mute");
+        assert_eq!(volume_icon(0.5, false), "volume_down");
+        assert_eq!(volume_icon(0.2, false), "volume_mute");
+        assert_eq!(volume_icon(0.0, false), "volume_off");
         assert_eq!(volume_icon(0.8, true), "volume_off");
 
         assert_eq!(network_icon(Network::Cable), "lan");

@@ -2,6 +2,11 @@
 
 pub mod apps;
 pub mod bar;
+pub mod control;
 pub mod feed;
 pub mod frame;
+pub mod hotkeys;
 pub mod launcher;
+pub mod osd;
+pub mod power;
+pub mod run;

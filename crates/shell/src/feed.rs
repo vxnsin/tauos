@@ -1,11 +1,12 @@
-//! What the bar shows, as it changes: the time, and the state of network, sound and
-//! battery.
+//! What the shell is told, as it happens: the time, the state of network, sound and
+//! battery, and what `tau shell` asks for.
 
 use std::time::Duration;
 
 use chrono::{Local, Timelike};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
+use tau_ipc::{Connection, Endpoint, ShellCall, ShellEvent};
 
 /// How this machine reaches the network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub enum Event {
         date: String,
     },
     Status(Status),
+    /// Something asked the shell to open, close or reload.
+    Call(ShellCall),
 }
 
 fn clock(to: &UnboundedSender<Event>) {
@@ -132,7 +135,9 @@ fn status() -> Status {
     }
 }
 
-fn watch(to: &UnboundedSender<Event>) {
+/// Reports the status whenever it differs from the last one. It looks every few seconds,
+/// and at once when `nudge` says the sound server changed something.
+fn watch(to: &UnboundedSender<Event>, nudge: &std::sync::mpsc::Receiver<()>) {
     let mut last = None;
     loop {
         let now = status();
@@ -142,16 +147,77 @@ fn watch(to: &UnboundedSender<Event>) {
             }
             last = Some(now);
         }
-        std::thread::sleep(Duration::from_secs(2));
+        let _ = nudge.recv_timeout(Duration::from_secs(3));
     }
 }
 
-/// Everything the bar is told, from now on.
+/// Whether a line of `pactl subscribe` is about a volume: a change on an output, an input
+/// or on which of them is the default.
+pub fn is_sound_change(line: &str) -> bool {
+    line.contains("'change'")
+        && ["sink #", "source #", "server"]
+            .iter()
+            .any(|what| line.contains(what))
+}
+
+/// Listens to the sound server and nudges the watcher on every change, so that a volume
+/// key shows at once and not at the next look.
+fn sound(nudge: &std::sync::mpsc::Sender<()>) {
+    use std::io::BufRead;
+    let Ok(mut child) = std::process::Command::new("pactl")
+        .arg("subscribe")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    if let Some(stdout) = child.stdout.take() {
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if is_sound_change(&line) && nudge.send(()).is_err() {
+                break;
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Listens on the shell's socket and passes every call on. Each client has a thread of
+/// its own; a call is answered at once, what it asks for happens when the shell gets to it.
+fn calls(to: &UnboundedSender<Event>) {
+    let Ok(socket) = Endpoint::Shell.socket() else {
+        return;
+    };
+    let Ok(listener) = tau_ipc::listen(&socket) else {
+        return;
+    };
+    for stream in listener.incoming().flatten() {
+        let to = to.clone();
+        std::thread::spawn(move || {
+            let Ok(mut client) = Connection::<ShellCall, ShellEvent>::new(stream) else {
+                return;
+            };
+            while let Ok(Some(call)) = client.next_call() {
+                if to.unbounded_send(Event::Call(call.call)).is_err() {
+                    return;
+                }
+                let _ = client.reply(call.id, Ok::<(), String>(()));
+            }
+        });
+    }
+}
+
+/// Everything the shell is told, from now on.
 pub fn feed() -> impl Stream<Item = Event> {
     let (to, from) = unbounded();
     let for_clock = to.clone();
     std::thread::spawn(move || clock(&for_clock));
-    std::thread::spawn(move || watch(&to));
+    let for_calls = to.clone();
+    std::thread::spawn(move || calls(&for_calls));
+    let (nudge, nudged) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sound(&nudge));
+    std::thread::spawn(move || watch(&to, &nudged));
     from
 }
 
@@ -164,6 +230,15 @@ mod tests {
         assert_eq!(parse_volume("Volume: 0.45\n"), Some((0.45, false)));
         assert_eq!(parse_volume("Volume: 1.00 [MUTED]"), Some((1.0, true)));
         assert_eq!(parse_volume("no such node"), None);
+    }
+
+    #[test]
+    fn only_volume_changes_wake_the_watcher() {
+        assert!(is_sound_change("Event 'change' on sink #52"));
+        assert!(is_sound_change("Event 'change' on source #53"));
+        assert!(is_sound_change("Event 'change' on server #4294967295"));
+        assert!(!is_sound_change("Event 'new' on sink-input #88"));
+        assert!(!is_sound_change("Event 'change' on client #70"));
     }
 
     #[test]

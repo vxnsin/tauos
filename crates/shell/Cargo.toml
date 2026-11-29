@@ -9,6 +9,7 @@ chrono.workspace = true
 iced.workspace = true
 tau-config = { path = "../config" }
 tau-hypr = { path = "../hypr" }
+tau-ipc = { path = "../ipc" }
 tau-theme = { path = "../theme" }
 tau-ui = { path = "../ui" }
 
