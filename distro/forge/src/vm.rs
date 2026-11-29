@@ -499,8 +499,50 @@ const CHECKS: &[(&str, &str, &str)] = &[
         "hyprctl -i 0 layers | grep -c 'tau-frame\\|tau-zone'",
         "5",
     ),
+    (
+        // the shell's own surface, or the wallpaper engine's where that is installed
+        "something is behind the windows",
+        "hyprctl -i 0 layers | grep -c 'tau-wallpaper\\|namespace: glint'",
+        "1",
+    ),
     ("the theme is applied", "tau theme", "nebula"),
 ];
+
+/// Starts the installed disk as far as the login prompt, and takes pictures of the screen
+/// in its first seconds: one of them has the boot menu on it. `name` goes into the file
+/// names.
+pub fn starts(dir: &Path, name: &str) -> Result<Vec<PathBuf>, String> {
+    let disk = dir.join("disk.qcow2");
+    let socket = dir.join("qmp.sock");
+    let _ = std::fs::remove_file(&socket);
+    let mut qemu = machine(dir, &disk)?;
+    qemu.args(["-device", "virtio-vga"])
+        .arg("-qmp")
+        .arg(format!("unix:{},server,nowait", socket.display()));
+
+    let mut console = Console::start(qemu, &dir.join(format!("starts-{name}.log")))?;
+    let result = (|| -> Result<Vec<PathBuf>, String> {
+        let mut qmp = Qmp::connect(&socket)?;
+        let mut pictures = Vec::new();
+        // the menu stays for three seconds, some time after the firmware is through
+        for shot in 1..=8 {
+            std::thread::sleep(Duration::from_millis(900));
+            let to = dir.join(format!("menu-{name}-{shot}.png"));
+            if qmp.screenshot(&to).is_ok() {
+                pictures.push(to);
+            }
+        }
+        if console
+            .wait_for(&["login:"], 0, Duration::from_secs(600))?
+            .is_none()
+        {
+            return Err(format!("with {name} the machine went off before a login prompt"));
+        }
+        Ok(pictures)
+    })();
+    console.stop();
+    result
+}
 
 /// Boots an installed disk, logs in on the serial console and runs the checks. Returns
 /// the checks that failed.
@@ -576,6 +618,14 @@ pub fn boot(
             let asked = format!("pacman -Q {package} >/dev/null 2>&1 && echo there-$((1+1))");
             if !console.ask(&asked, minute)?.contains("there-2") {
                 failed.push(format!("{package} is installed"));
+            }
+        }
+        // the wallpaper engine comes built: every library it was built against has to be here
+        if packages.iter().any(|package| package == "glint") {
+            let missing = "ldd /usr/bin/glint | grep -c 'not found'; echo libraries-$((1+1))";
+            let answer = console.ask(missing, minute)?;
+            if !answer.contains("libraries-2") || !answer.lines().any(|line| line.trim() == "0") {
+                failed.push("glint finds its libraries".to_string());
             }
         }
         let named =
@@ -757,6 +807,37 @@ pub fn boot(
             .contains("still-2")
         {
             failed.push("the launcher closes".to_string());
+        }
+
+        // Numbers, not checks: how much memory the desktop's own programs hold, how busy
+        // the shell is while nothing happens, and how long the launcher takes to be there.
+        // The machine draws without a graphics card, so they are upper bounds.
+        let measures = [
+            (
+                "memory in MB",
+                "for p in tau-shell taud Hyprland; do printf '%s=%s ' $p $(( $(ps -o rss= -C $p | head -n 1) / 1024 )); done; echo",
+            ),
+            (
+                "tau-shell at rest, hundredths of a processor second in 10 s",
+                "p=$(pgrep -x tau-shell); a=$(awk '{print $14+$15}' /proc/$p/stat); sleep 10; b=$(awk '{print $14+$15}' /proc/$p/stat); echo ticks=$((b-a))",
+            ),
+            (
+                "launcher on screen after, in ms",
+                "a=$(date +%s%N); tau shell open launcher; until hyprctl -i 0 layers | grep -q tau-launcher; do sleep 0.01; done; b=$(date +%s%N); echo ms=$(( (b-a)/1000000 )); tau shell close launcher; sleep 2",
+            ),
+            (
+                "from the kernel to the login screen",
+                "systemd-analyze 2>/dev/null | head -n 1",
+            ),
+        ];
+        for (what, command) in measures {
+            let answer = console.ask(command, 2 * minute)?;
+            let said = answer
+                .lines()
+                .map(str::trim)
+                .find(|line| line.contains('=') && !line.contains("done-"))
+                .unwrap_or("");
+            println!("measured: {what}: {said}");
         }
 
         // for whoever reads the log

@@ -55,12 +55,22 @@ jobs:
       - run: cargo build --release -p tauos-forge
       - name: Install from a plan
         run: target/release/tauos-forge vm install iso/*.iso --plan distro/test/plan.toml
+      - name: The boot menu
+        run: target/release/tauos-forge vm starts --name limine
       - name: Boot
         run: >
           target/release/tauos-forge vm boot --user tester --password tester --terminal kitty
-          --package mpv --package vesktop --package goxlr-utility --package spicetify-cli --package millennium
+          --package mpv --package vesktop --package goxlr-utility --package spicetify-cli --package millennium --package glint
       - name: Install in the window
         run: target/release/tauos-forge vm window iso/*.iso
+      - name: GRUB
+        run: |
+          target/release/tauos-forge vm install iso/*.iso --plan distro/test/plan-grub.toml
+          target/release/tauos-forge vm starts --name grub
+      - name: systemd-boot
+        run: |
+          target/release/tauos-forge vm install iso/*.iso --plan distro/test/plan-systemd-boot.toml
+          target/release/tauos-forge vm starts --name systemd-boot
       - name: Logs
         if: always()
         run: |

@@ -43,6 +43,12 @@ enum Vm {
     /// Boot the ISO through its own boot menu, install by pressing keys in the installer's
     /// window, boot the result, and take pictures all along
     Window { iso: PathBuf },
+    /// Start the installed disk as far as the login prompt, with pictures of the boot menu
+    Starts {
+        /// What the pictures are called after, like the bootloader's name
+        #[arg(long)]
+        name: String,
+    },
     /// Boot the installed disk, log in and check that the desktop runs
     Boot {
         #[arg(long)]
@@ -123,6 +129,12 @@ fn main() {
                     for picture in vm::window(&iso, &dir).unwrap_or_else(|err| fail(err)) {
                         println!("{}", picture.display());
                     }
+                }
+                Vm::Starts { name } => {
+                    for picture in vm::starts(&dir, &name).unwrap_or_else(|err| fail(err)) {
+                        println!("{}", picture.display());
+                    }
+                    println!("it starts with {name}");
                 }
                 Vm::Boot {
                     user,
