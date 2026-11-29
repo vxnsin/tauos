@@ -2,9 +2,8 @@
 
 use std::sync::mpsc::Sender;
 
-use iced::widget::canvas::{self, Canvas, Path};
 use iced::widget::{Row, button, column, container, row, space, stack, text};
-use iced::{Alignment, Border, Color, Fill, Point, Rectangle, Renderer, mouse};
+use iced::{Alignment, Border, Color, Fill};
 use serde::Deserialize;
 use tau_ui::widget::{icon, mark_plain};
 use tau_ui::{Element, Look, TEXT_ON_ERROR_CONTAINER, TEXT_ON_OK, font, radius, size, style};
@@ -389,7 +388,7 @@ impl Greeter {
         .align_y(Alignment::Center);
 
         stack![
-            Canvas::new(Glows).width(Fill).height(Fill),
+            tau_ui::backdrop::glows(),
             // raised a little above the middle
             column![
                 container(center).center_x(Fill).center_y(iced::FillPortion(43)),
@@ -404,50 +403,6 @@ impl Greeter {
                 .padding(40),
         ]
         .into()
-    }
-}
-
-/// The backdrop: the page color with two soft glows, one in the accent top left and a
-/// faint one bottom right.
-struct Glows;
-
-impl<Message> canvas::Program<Message, Look> for Glows {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &(),
-        renderer: &Renderer,
-        look: &Look,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let (width, height) = (bounds.width, bounds.height);
-        frame.fill_rectangle(Point::ORIGIN, bounds.size(), look.page);
-        // The toolkit has no glow of its own: many faint circles on top of each other,
-        // each a little smaller, get darker toward the middle the same way
-        let mut glow = |center: Point, reach: f32, color: Color, strength: f32| {
-            const RINGS: u32 = 56;
-            let each = 1.0 - (1.0 - strength).powf(1.0 / RINGS as f32);
-            for ring in 0..RINGS {
-                let size = reach * (1.0 - ring as f32 / RINGS as f32);
-                frame.fill(&Path::circle(center, size), Color { a: each, ..color });
-            }
-        };
-        glow(
-            Point::new(0.22 * width, 0.18 * height),
-            0.55 * width,
-            look.primary_container,
-            0.55,
-        );
-        glow(
-            Point::new(0.85 * width, 0.95 * height),
-            0.45 * width,
-            look.tertiary,
-            0.16,
-        );
-        vec![frame.into_geometry()]
     }
 }
 

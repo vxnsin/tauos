@@ -7,6 +7,7 @@ pub mod calc;
 pub mod fuzzy;
 pub mod query;
 pub mod rows;
+pub mod wall;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,9 +25,11 @@ use tau_ui::{Element, Look, control, font, icon_size, padding, radius, size, sty
 
 use self::query::Kind;
 use self::rows::{Act, Host, Lead, Open, Row, Tint};
+use self::wall::Wall;
 use crate::apps::{self, App};
 use crate::power::End;
 use crate::run;
+use crate::wallpaper::{self, Scaling};
 
 /// How wide the list is, and how many rows of it show.
 const WIDTH: f32 = 684.0;
@@ -37,7 +40,8 @@ const FOOTER: f32 = 16.0;
 
 const SEARCH: &str = "search";
 
-/// The drawer the launcher lives in: out of the bottom edge, in the middle.
+/// The drawer the launcher lives in while it shows a list: out of the bottom edge, in
+/// the middle.
 pub fn shape() -> Shape {
     let list = ROWS as f32 * ROW + (ROWS as f32 - 1.0) * ROW_GAP;
     let content = control::FIELD + 12.0 + list + 12.0 + FOOTER;
@@ -48,7 +52,7 @@ pub fn shape() -> Shape {
     )
 }
 
-/// The size of the launcher's surface.
+/// The size of the launcher's surface while it shows a list.
 pub fn surface() -> Size {
     shape().surface()
 }
@@ -77,6 +81,8 @@ pub struct Launcher {
     armed: Option<End>,
     /// The rows for what is typed now.
     rows: Vec<Row>,
+    /// The wallpapers, while that mode is on.
+    wall: Option<Wall>,
     /// Off for a made-up launcher, which must not start anything on the machine it is
     /// shown on.
     real: bool,
@@ -100,6 +106,17 @@ pub enum Message {
     Windows(Vec<Open>),
     /// A search for files came back.
     Found(u64, Vec<(PathBuf, bool)>),
+    /// Left or right, which only the wallpapers use.
+    Side(i32),
+    /// A wallpaper's small picture was read.
+    Thumb(PathBuf, iced::widget::image::Handle),
+    WallPick(usize),
+    WallApply,
+    /// Show only the pictures of the person's own folder, or all.
+    WallOnly(bool),
+    WallFit(Scaling),
+    /// Open the folder the person's own pictures go into.
+    WallFolder,
 }
 
 /// What the frame does after the launcher was told something.
@@ -116,6 +133,13 @@ pub enum Action {
     /// Look for files, apart from the drawing: `find` with these arguments. The answer
     /// comes back as [`Message::Found`] with that number.
     Find(u64, Vec<String>),
+    /// The wallpapers show now: the drawer is another size, and these pictures are
+    /// wanted small, each back as a [`Message::Thumb`].
+    Walls(Vec<PathBuf>),
+    /// The list shows again: the drawer is its usual size.
+    Resize,
+    /// Put that behind the windows, and remember it.
+    Wallpaper(wallpaper::State),
 }
 
 /// Puts the typing into the search field.
@@ -134,6 +158,8 @@ pub fn keys() -> Subscription<Message> {
             Key::Named(Named::Escape) => Some(Message::Close),
             Key::Named(Named::ArrowUp) => Some(Message::Move(-1)),
             Key::Named(Named::ArrowDown) => Some(Message::Move(1)),
+            Key::Named(Named::ArrowLeft) => Some(Message::Side(-1)),
+            Key::Named(Named::ArrowRight) => Some(Message::Side(1)),
             Key::Named(Named::Tab) => Some(Message::Mode(if modifiers.shift() { -1 } else { 1 })),
             // the field sends its own Run when Enter is pressed in it without Shift
             Key::Named(Named::Enter) if modifiers.shift() => Some(Message::Run(true)),
@@ -224,6 +250,7 @@ impl Launcher {
             search: 0,
             armed: None,
             rows: Vec::new(),
+            wall: None,
             real: false,
         };
         launcher.fill();
@@ -237,6 +264,64 @@ impl Launcher {
 
     pub fn rows(&self) -> &[Row] {
         &self.rows
+    }
+
+    /// With made-up wallpapers, for pictures and tests.
+    pub fn with_wall(mut self, wall: Wall) -> Launcher {
+        self.query = "wall".to_string();
+        self.wall = Some(wall);
+        self
+    }
+
+    /// The drawer as large as what shows now.
+    pub fn shape(&self) -> Shape {
+        match &self.wall {
+            Some(_) => Shape::new(
+                Edge::Bottom,
+                wall::WIDTH + 2.0 * padding::DRAWER,
+                control::FIELD + 12.0 + wall::HEIGHT + 12.0 + FOOTER + 2.0 * padding::DRAWER,
+            ),
+            None => shape(),
+        }
+    }
+
+    /// Goes into the wallpaper mode or out of it as what is typed says. Says what the
+    /// frame has to do about it.
+    fn walls(&mut self) -> Option<Action> {
+        let (kind, rest) = query::parse(&self.query);
+        match (kind == Kind::Wallpapers, &mut self.wall) {
+            (true, Some(wall)) => {
+                wall.word(&rest);
+                None
+            }
+            (true, None) => {
+                let in_use = if self.real {
+                    wallpaper::State::load()
+                } else {
+                    wallpaper::State::default()
+                };
+                let items = if self.real {
+                    let mut items = wallpaper::items(&wallpaper::folder());
+                    // with the engine installed, what was picked in it is on offer too
+                    if wallpaper::engine() {
+                        items.insert(2, wallpaper::engine_item());
+                    }
+                    items
+                } else {
+                    wallpaper::items(std::path::Path::new("/nowhere"))
+                };
+                let mut wall = Wall::with(items, in_use);
+                wall.word(&rest);
+                let pictures = wall.pictures();
+                self.wall = Some(wall);
+                Some(Action::Walls(pictures))
+            }
+            (false, Some(_)) => {
+                self.wall = None;
+                Some(Action::Resize)
+            }
+            (false, None) => None,
+        }
     }
 
     /// Works out the rows for what is typed now.
@@ -348,7 +433,10 @@ impl Launcher {
                 self.query = query;
                 self.selected = 0;
                 self.fill();
-                self.sought()
+                match self.walls() {
+                    Some(action) => action,
+                    None => self.sought(),
+                }
             }
             Act::Part(part) => Action::Part(part),
             Act::Power(end) => {
@@ -417,7 +505,51 @@ impl Launcher {
                 self.selected = 0;
                 self.armed = None;
                 self.fill();
+                if let Some(action) = self.walls() {
+                    return action;
+                }
                 return self.sought();
+            }
+            Message::Move(by) if self.wall.is_some() => {
+                // a row of the grid up or down
+                if let Some(wall) = &mut self.wall {
+                    wall.step(3 * by);
+                }
+            }
+            Message::Side(by) => {
+                if let Some(wall) = &mut self.wall {
+                    wall.step(by);
+                }
+            }
+            Message::Thumb(path, small) => {
+                if let Some(wall) = &mut self.wall {
+                    wall.thumb(path, small);
+                }
+            }
+            Message::WallPick(place) => {
+                if let Some(wall) = &mut self.wall {
+                    wall.pick(place);
+                }
+            }
+            Message::WallOnly(only) => {
+                if let Some(wall) = &mut self.wall {
+                    wall.only_folder(only);
+                }
+            }
+            Message::WallApply => return self.apply_wall(),
+            Message::WallFit(scaling) => {
+                if let Some(wall) = &mut self.wall {
+                    wall.in_use.scaling = scaling;
+                    return Action::Wallpaper(wall.in_use.clone());
+                }
+            }
+            Message::WallFolder => {
+                let folder = wallpaper::folder();
+                if self.real {
+                    let _ = std::fs::create_dir_all(&folder);
+                }
+                self.start(format!("xdg-open {}", quoted(&folder.display().to_string())));
+                return Action::Close;
             }
             Message::Move(by) => {
                 // around the ends, and never onto a row that only says something
@@ -430,9 +562,10 @@ impl Launcher {
                 self.selected = 0;
                 self.armed = None;
                 self.fill();
-                let sought = self.sought();
-                // the cursor goes to the end of what is typed now
-                return sought;
+                if let Some(action) = self.walls() {
+                    return action;
+                }
+                return self.sought();
             }
             Message::Over(index) => {
                 if index < self.rows.len() && !self.rows[index].info && index != self.selected {
@@ -440,6 +573,7 @@ impl Launcher {
                     self.armed = None;
                 }
             }
+            Message::Run(_) if self.wall.is_some() => return self.apply_wall(),
             Message::Run(shift) => return self.run(self.selected, shift),
             Message::Pick(index) => {
                 if index != self.selected {
@@ -462,6 +596,18 @@ impl Launcher {
             }
         }
         Action::None
+    }
+
+    /// Puts the picked wallpaper behind the windows. The launcher stays open.
+    fn apply_wall(&mut self) -> Action {
+        let Some(wall) = &mut self.wall else {
+            return Action::None;
+        };
+        let Some(source) = wall.picked().map(|item| item.source.clone()) else {
+            return Action::None;
+        };
+        wall.in_use.source = source;
+        Action::Wallpaper(wall.in_use.clone())
     }
 
     fn run(&mut self, index: usize, shift: bool) -> Action {
@@ -609,7 +755,10 @@ impl Launcher {
             .skip(first)
             .take(ROWS)
             .map(|(index, row)| self.row_view(index, row));
-        let list = Column::with_children(rows).spacing(ROW_GAP);
+        let list: Element<'_, Message> = match &self.wall {
+            Some(wall) => wall.view(),
+            None => Column::with_children(rows).spacing(ROW_GAP).into(),
+        };
 
         let chip = container(text(kind.chip()).size(size::TINY).style(style::text::dim))
             .center_y(28)
@@ -645,7 +794,13 @@ impl Launcher {
         } else {
             String::new()
         };
-        let (says, warns) = self.hint();
+        let (says, warns) = match &self.wall {
+            Some(_) => (
+                "←→↑↓ pick · enter apply · tab mode · esc close".to_string(),
+                false,
+            ),
+            None => self.hint(),
+        };
         let footer = container(
             row![
                 text(count).size(size::TINY).style(style::text::dim),
@@ -660,7 +815,7 @@ impl Launcher {
         .height(FOOTER);
 
         drawer(
-            shape().sliding(slide),
+            self.shape().sliding(slide),
             column![search, container(list).height(Fill), footer].spacing(12),
         )
     }
@@ -777,8 +932,20 @@ mod tests {
         );
         // the wallpaper command only changes what is typed
         launcher.update(Message::Query(">wallp".into()));
-        assert_eq!(launcher.update(Message::Run(false)), Action::None);
+        assert_eq!(launcher.update(Message::Run(false)), Action::Walls(Vec::new()));
         assert_eq!(launcher.query, "wall");
+        assert!(
+            launcher.shape().along > shape().along,
+            "the wallpapers need a wider drawer"
+        );
+        // there, the arrows pick and Enter applies without closing
+        launcher.update(Message::Side(1));
+        let Action::Wallpaper(state) = launcher.update(Message::Run(false)) else {
+            panic!("a wallpaper is applied");
+        };
+        assert_eq!(state.source, wallpaper::Source::Plain);
+        assert_eq!(launcher.update(Message::Query(String::new())), Action::Resize);
+        assert_eq!(launcher.shape(), shape());
 
         let Action::Find(search, args) = launcher.update(Message::Query("/notes".into())) else {
             panic!("a search starts");

@@ -152,7 +152,7 @@ fn color(c: tau_theme::Color) -> Color {
 }
 
 /// `a` with `amount` of `b` mixed in, 0 to 1.
-pub(crate) fn mix(a: Color, b: Color, amount: f32) -> Color {
+pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     Color {
         r: a.r + (b.r - a.r) * amount,
         g: a.g + (b.g - a.g) * amount,

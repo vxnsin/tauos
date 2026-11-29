@@ -7,6 +7,7 @@ description = "The shell: bar, launcher, panels, lockscreen"
 [dependencies]
 chrono.workspace = true
 iced.workspace = true
+image.workspace = true
 serde_json.workspace = true
 tau-config = { path = "../config" }
 tau-hypr = { path = "../hypr" }

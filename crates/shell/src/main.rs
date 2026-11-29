@@ -24,6 +24,7 @@ mod surfaces {
     use tau_shell::performance;
     use tau_shell::power::{self, PowerMenu};
     use tau_shell::run::start;
+    use tau_shell::wallpaper::{self, Source};
     use tau_shell::weather::{self, Report};
     use tau_ui::drawer::{Shape, Slide};
     use tau_ui::time::{Glide, beats};
@@ -41,6 +42,8 @@ mod surfaces {
         Dashboard(dashboard::Message),
         /// The weather service answered.
         Weather(Report),
+        /// The wallpaper's picture was read, or could not be.
+        Picture(std::path::PathBuf, Option<iced::widget::image::Handle>),
         Hotkeys(hotkeys::Message),
         /// The binds were read: the overlay can come.
         HotkeysRead(Option<Hotkeys>),
@@ -168,6 +171,11 @@ mod surfaces {
         /// One for each of [`PANELS`], in that order.
         /// There while it is out or on its way.
         dashboard: Option<Dashboard>,
+        /// What is behind the windows, its surface, and the picture once it is read.
+        wallpaper: wallpaper::State,
+        /// None while the wallpaper engine draws there.
+        backdrop: Option<Id>,
+        picture: Option<(std::path::PathBuf, iced::widget::image::Handle)>,
         /// Whether the weather is asked for, of where and how often, and the last answer.
         weather: tau_config::Weather,
         report: Option<Report>,
@@ -225,6 +233,41 @@ mod surfaces {
         Task::run(beats(millis + 60), |()| Message::Beat)
     }
 
+    /// Reads the wallpaper's picture apart from the drawing, no larger than a large screen.
+    fn read_picture(source: &Source) -> Task<Message> {
+        let Source::File(path) = source else {
+            return Task::none();
+        };
+        let path = path.clone();
+        let read = path.clone();
+        Task::perform(
+            tau_ui::time::apart(move || wallpaper::decode(&read, 3840, 2160)),
+            move |picture| Message::Picture(path.clone(), picture.flatten()),
+        )
+    }
+
+    /// The surface behind every window, under everything else the desktop draws.
+    fn behind() -> NewLayerShellSettings {
+        NewLayerShellSettings {
+            size: LayerSize::FILL,
+            layer: Layer::Background,
+            anchor: Anchor::all(),
+            exclusive_zone: Some(-1),
+            keyboard_interactivity: KeyboardInteractivity::None,
+            events_transparent: true,
+            namespace: Some("tau-wallpaper".to_string()),
+            ..NewLayerShellSettings::default()
+        }
+    }
+
+    /// The page color, with something in the middle of it.
+    fn page<'a>(inside: Element<'a, Message>) -> Element<'a, Message> {
+        iced::widget::container(inside)
+            .center(iced::Fill)
+            .style(tau_ui::style::container::page)
+            .into()
+    }
+
     /// Ends the session or the machine.
     fn end_with(end: power::End) {
         match end {
@@ -268,7 +311,26 @@ mod surfaces {
             ]
             .into_iter()
             .unzip();
+            // behind every window, under everything else the desktop draws
+            let backdrop = Id::unique();
+            let wallpaper = wallpaper::State::load();
+            let mut opens = opens;
+            let engine = wallpaper::engine();
+            let here = wallpaper::drawn_here(&wallpaper, engine);
+            if here {
+                opens.push(Task::done(Message::Open {
+                    id: backdrop,
+                    settings: behind(),
+                }));
+                opens.push(read_picture(&wallpaper.source));
+            }
+            if engine {
+                wallpaper::tell_engine(&wallpaper);
+            }
             let frame = Frame {
+                wallpaper,
+                backdrop: here.then_some(backdrop),
+                picture: None,
                 bar: Bar::new(),
                 frame: None,
                 zones: ids,
@@ -307,6 +369,7 @@ mod surfaces {
         /// the frame, which the layer shell makes at the start.
         fn opened(&self, id: Id) -> bool {
             self.zones.contains(&id)
+                || self.backdrop == Some(id)
                 || self.catcher == Some(id)
                 || self.osd_drawer.surface == Some(id)
                 || self.hotkeys_surface == Some(id)
@@ -322,7 +385,10 @@ mod surfaces {
                 (Panel::Control, None) => {
                     ControlCenter::made_up(self.bar.status, None, None, None, None).shape()
                 }
-                (Panel::Launcher, _) => launcher::shape(),
+                (Panel::Launcher, _) => self
+                    .launcher
+                    .as_ref()
+                    .map_or_else(launcher::shape, Launcher::shape),
                 (Panel::History, _) => self.notes.shape(),
                 (Panel::Dashboard, _) => self
                     .dashboard
@@ -627,6 +693,41 @@ mod surfaces {
             Task::batch(tasks)
         }
 
+        /// What is behind the windows.
+        fn backdrop_view(&self) -> Element<'_, Message> {
+            match (&self.wallpaper.source, &self.picture) {
+                (Source::Glow, _) => tau_ui::backdrop::glows(),
+                (Source::File(wanted), Some((path, picture))) if wanted == path => page(
+                    iced::widget::image(picture.clone())
+                        .width(iced::Fill)
+                        .height(iced::Fill)
+                        .content_fit(match self.wallpaper.scaling {
+                            wallpaper::Scaling::Fill => iced::ContentFit::Cover,
+                            wallpaper::Scaling::Fit => iced::ContentFit::Contain,
+                        })
+                        .into(),
+                ),
+                // the bare page, also while a picture is still being read
+                _ => page(space().into()),
+            }
+        }
+
+        /// Gives the launcher's surface the size its drawer has now.
+        fn resize_launcher(&self) -> Task<Message> {
+            let (Some(launcher), Some(id)) = (&self.launcher, self.drawers[Panel::Launcher as usize].surface)
+            else {
+                return Task::none();
+            };
+            let shape = launcher.shape();
+            let size = shape.surface();
+            Task::done(Message::Resize {
+                id,
+                anchor: Anchor::Bottom,
+                size: LayerSize::px(size.width as u32, size.height as u32),
+            })
+            .chain(body_only(id, shape))
+        }
+
         /// Whether the overlay with every key is there to stay.
         fn hotkeys_out(&self) -> bool {
             self.hotkeys_surface.is_some() && !self.hotkeys_leaving
@@ -762,6 +863,13 @@ mod surfaces {
                     }
                 }
                 Message::Dashboard(_) => Task::none(),
+                Message::Picture(path, picture) => {
+                    // only if it is still the one that is wanted
+                    if self.wallpaper.source == Source::File(path.clone()) {
+                        self.picture = picture.map(|picture| (path, picture));
+                    }
+                    Task::none()
+                }
                 Message::Weather(report) => {
                     if !self.weather.on {
                         return Task::none();
@@ -905,6 +1013,46 @@ mod surfaces {
                                 Message::Launcher(launcher::Message::Found(search, found.unwrap_or_default()))
                             })
                         }
+                        // the wallpapers need more room, and their pictures read small
+                        Some(launcher::Action::Walls(pictures)) => Task::batch([
+                            self.resize_launcher(),
+                            Task::run(wallpaper::thumbs(pictures), |(path, small)| {
+                                Message::Launcher(launcher::Message::Thumb(path, small))
+                            }),
+                        ]),
+                        Some(launcher::Action::Resize) => self.resize_launcher(),
+                        Some(launcher::Action::Wallpaper(state)) => {
+                            let engine = wallpaper::engine();
+                            let here = wallpaper::drawn_here(&state, engine);
+                            let mut tasks = Vec::new();
+                            // the surface behind the windows is there only while the
+                            // desktop draws on it itself
+                            match (here, self.backdrop) {
+                                (true, None) => {
+                                    let id = Id::unique();
+                                    self.backdrop = Some(id);
+                                    tasks.push(Task::done(Message::Open {
+                                        id,
+                                        settings: behind(),
+                                    }));
+                                }
+                                (false, Some(id)) => {
+                                    self.backdrop = None;
+                                    self.picture = None;
+                                    tasks.push(Task::done(Message::Remove(id)));
+                                }
+                                _ => {}
+                            }
+                            if here && self.wallpaper.source != state.source {
+                                tasks.push(read_picture(&state.source));
+                            }
+                            if engine {
+                                wallpaper::tell_engine(&state);
+                            }
+                            self.wallpaper = state;
+                            self.wallpaper.save();
+                            Task::batch(tasks)
+                        }
                         Some(launcher::Action::None) | None => Task::none(),
                     }
                 }
@@ -987,6 +1135,9 @@ mod surfaces {
                     Some(osd) => osd.view(&self.osd_drawer.slide),
                     None => space().into(),
                 };
+            }
+            if self.backdrop == Some(window) {
+                return self.backdrop_view();
             }
             if self.zones.contains(&window) {
                 space().into()

@@ -3,6 +3,7 @@
 //! A window uses [`Look`] as its iced theme. Colors come from the theme file, sizes from
 //! [`radius`] and [`space`], fonts from [`font`]. Nothing outside this crate names a color.
 
+pub mod backdrop;
 pub mod drawer;
 pub mod fit;
 pub mod font;
@@ -15,6 +16,7 @@ mod switch;
 pub mod time;
 pub mod widget;
 
+pub use look::mix;
 pub use look::{DISABLED, HOVER, PRESS, SCRIM, TEXT_ON_ERROR_CONTAINER, TEXT_ON_OK};
 pub use look::{Look, control, frame, icon_size, motion, padding, radius, size, space};
 
