@@ -156,7 +156,7 @@ fn cmdline(plan: &Plan) -> String {
     if plan.filesystem == Filesystem::Btrfs {
         parts.push("rootflags=subvol=@".to_string());
     }
-    if plan.gpu == Gpu::Nvidia {
+    if plan.gpus.contains(&Gpu::Nvidia) {
         parts.push("nvidia-drm.modeset=1".to_string());
     }
     if !plan.kernel_params.is_empty() {
@@ -350,10 +350,12 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         ],
     });
 
+    // gamemode's group may change the CPU's governor without asking for a password
+    let groups = if plan.games { "wheel,gamemode" } else { "wheel" };
     steps.push(Step {
         title: "Creating the user",
         actions: vec![
-            chroot(["useradd", "-m", "-G", "wheel", "-s", "/usr/bin/fish", &plan.user]),
+            chroot(["useradd", "-m", "-G", groups, "-s", "/usr/bin/fish", &plan.user]),
             Action::Run(Command {
                 program: "arch-chroot".to_string(),
                 args: vec![TARGET.to_string(), "chpasswd".to_string()],
@@ -502,7 +504,14 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         actions: bootloader,
     });
 
-    let mut services = vec!["systemctl", "enable", "NetworkManager", "bluetooth", "greetd"];
+    let mut services = vec![
+        "systemctl",
+        "enable",
+        "NetworkManager",
+        "bluetooth",
+        "greetd",
+        "tau-hardware",
+    ];
     if btrfs {
         services.extend(["snapper-timeline.timer", "snapper-cleanup.timer"]);
     }

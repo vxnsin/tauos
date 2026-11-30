@@ -773,8 +773,29 @@ fn programs(app: &App) -> Element<'_, Message> {
         .into(),
     );
 
+    let profiles = catalog::PROFILES
+        .iter()
+        .map(|profile| {
+            choice(
+                super::profile_taken(&answers.programs, profile),
+                column![
+                    text(profile.name).font(font::strong()).size(15),
+                    hint(profile.about).size(13)
+                ]
+                .spacing(4),
+            )
+            .on_press(Message::Profile(profile.id))
+            .into()
+        })
+        .collect();
+
     let titled = |name: &'static str, about: &'static str| column![heading(name), hint(about)].spacing(4);
     let mut page = column![
+        titled(
+            "What is it for?",
+            "Picks a whole set below at once. Change any of it afterwards."
+        ),
+        grid(profiles, 3),
         titled(
             "Terminal",
             "The window for typed commands. Super+Return opens it."

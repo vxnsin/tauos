@@ -1,0 +1,14 @@
+[Unit]
+Description=Install the drivers the graphics hardware needs
+Documentation=https://github.com/vxnsin/tauos
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# tau reads HOME for the user's settings even where it needs none
+Environment=HOME=/root
+ExecStart=/usr/bin/tau hardware --install
+
+[Install]
+WantedBy=multi-user.target

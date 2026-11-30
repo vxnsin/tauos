@@ -57,7 +57,7 @@ fn from_file(path: &PathBuf, dry_run: bool, uuid: &str) -> Plan {
                 model: "assumed".into(),
                 ..Disk::default()
             }],
-            gpu: Gpu::Generic,
+            gpus: vec![Gpu::Generic],
         };
     }
     Plan::new(answers, &system, uuid).unwrap_or_else(|problems| {

@@ -66,6 +66,11 @@ pub fn check(repo: &Path, workspace: &Workspace, manifest: &Manifest, written_pk
                 problems.push(format!("{name} ships {folder}/, which is not there"));
             }
         }
+        for unit in &package.units {
+            if !repo.join(unit).is_file() {
+                problems.push(format!("{name} ships the unit {unit}, which is not there"));
+            }
+        }
     }
 
     if written_pkgbuild != pkgbuild(workspace, manifest) {

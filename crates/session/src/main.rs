@@ -38,6 +38,20 @@ fn prepare(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// Room for compiled shaders, so a game does not stutter again through scenes it has
+/// shown before. Mesa keeps 1 GB and NVIDIA throws its cache away; one game alone can
+/// fill more. A value set before stays.
+fn shader_cache(is_set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
+    [
+        ("MESA_SHADER_CACHE_MAX_SIZE", "12G"),
+        ("__GL_SHADER_DISK_CACHE_SIZE", "12000000000"),
+        ("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1"),
+    ]
+    .into_iter()
+    .filter(|(name, _)| !is_set(name))
+    .collect()
+}
+
 fn main() {
     let Some(paths) = Paths::from_env() else {
         eprintln!("tau-session: HOME is not set");
@@ -49,6 +63,7 @@ fn main() {
     }
     let err = std::process::Command::new("start-hyprland")
         .args(std::env::args_os().skip(1))
+        .envs(shader_cache(|name| std::env::var_os(name).is_some()))
         .exec();
     eprintln!("tau-session: start-hyprland: {err}");
     std::process::exit(1)
@@ -65,6 +80,16 @@ mod tests {
         // the repo is what the package ships
         paths.data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         paths
+    }
+
+    #[test]
+    fn the_shader_cache_grows_unless_someone_set_it() {
+        let all = shader_cache(|_| false);
+        assert_eq!(all.len(), 3);
+        assert!(all.contains(&("MESA_SHADER_CACHE_MAX_SIZE", "12G")));
+        let some = shader_cache(|name| name == "MESA_SHADER_CACHE_MAX_SIZE");
+        assert!(!some.iter().any(|(name, _)| *name == "MESA_SHADER_CACHE_MAX_SIZE"));
+        assert_eq!(some.len(), 2);
     }
 
     #[test]

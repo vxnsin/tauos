@@ -12,6 +12,7 @@ skip = ["tauos-forge"]
 description = "The TauOS desktop: shell, daemon, login screen and the tau command"
 bins = ["tau", "taud", "tau-shell", "tau-canvas", "tau-session", "tau-greeter"]
 share = ["themes", "templates", "hypr", "skel"]
+units = ["distro/units/tau-hardware.service"]
 depends = [
     "hyprland", "libxkbcommon", "wayland", "greetd", "cage", "pipewire", "wireplumber",
     "networkmanager", "bluez", "bluez-utils", "brightnessctl", "upower", "wl-clipboard", "xdg-utils",

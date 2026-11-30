@@ -24,6 +24,9 @@ pub struct Package {
     /// Folders of the repo that go to /usr/share/tau.
     #[serde(default)]
     pub share: Vec<String>,
+    /// systemd units, as paths in the repo, that go to /usr/lib/systemd/system.
+    #[serde(default)]
+    pub units: Vec<String>,
     #[serde(default)]
     pub depends: Vec<String>,
 }

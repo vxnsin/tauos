@@ -135,6 +135,7 @@ pub enum Message {
     Browser(&'static str),
     /// Takes a program if it is not taken yet, and drops it if it is.
     Program(&'static str),
+    Profile(&'static str),
     Install,
     Online(Option<bool>),
     CheckOnline,
@@ -201,6 +202,14 @@ pub struct App {
 }
 
 /// What a page still needs before the next one, in words for the person installing.
+/// Whether every program of the profile is picked.
+pub fn profile_taken(programs: &[String], profile: &crate::catalog::Profile) -> bool {
+    profile
+        .programs
+        .iter()
+        .all(|id| programs.iter().any(|taken| taken == id))
+}
+
 pub fn missing(app: &App, page: Page) -> Vec<String> {
     let problems = Plan::new(app.to_answers(), &app.system, &app.uuid)
         .err()
@@ -315,7 +324,7 @@ impl App {
                     partitions: 1,
                 },
             ],
-            gpu: Gpu::Generic,
+            gpus: vec![Gpu::Generic],
         }
     }
 
@@ -504,6 +513,23 @@ impl App {
                         programs.remove(at);
                     }
                     None => programs.push(id.to_string()),
+                }
+            }
+            Message::Profile(id) => {
+                let Some(profile) = crate::catalog::profile(id) else {
+                    return Task::none();
+                };
+                let programs = &mut self.answers.programs;
+                // a second press takes the whole set back
+                if profile_taken(programs, profile) {
+                    programs.retain(|taken| !profile.programs.contains(&taken.as_str()));
+                } else {
+                    for id in profile.programs {
+                        if !programs.iter().any(|taken| taken == id) {
+                            programs.push(id.to_string());
+                        }
+                    }
+                    self.answers.games |= profile.games;
                 }
             }
             Message::Install => {
@@ -762,6 +788,31 @@ mod tests {
         assert_eq!(plan.terminal.id, "kitty");
         assert_eq!(plan.browser, None);
         assert_eq!(plan.programs.len(), 1);
+    }
+
+    #[test]
+    fn a_profile_takes_its_programs_and_gives_them_back() {
+        let mut app = app();
+        typed(
+            &mut app,
+            [
+                Message::Games(false),
+                Message::Program("discord"),
+                Message::Program("spotify"),
+                Message::Profile("gaming"),
+            ],
+        );
+        assert!(app.answers.games, "gaming turns Steam on");
+        let gaming = crate::catalog::profile("gaming").unwrap();
+        assert!(profile_taken(&app.answers.programs, gaming));
+        assert_eq!(
+            app.answers.programs.iter().filter(|id| *id == "discord").count(),
+            1
+        );
+
+        typed(&mut app, [Message::Profile("gaming")]);
+        // what the profile brought goes, what was picked besides it stays
+        assert_eq!(app.answers.programs, ["spotify"]);
     }
 
     #[test]

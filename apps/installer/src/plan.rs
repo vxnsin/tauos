@@ -42,7 +42,8 @@ pub struct Disk {
 pub struct System {
     pub firmware: Firmware,
     pub disks: Vec<Disk>,
-    pub gpu: Gpu,
+    /// Each kind once, never empty.
+    pub gpus: Vec<Gpu>,
 }
 
 impl System {
@@ -127,35 +128,11 @@ impl System {
             })
             .collect();
 
-        // PCI class 0x03 is a display controller
-        let pci = sys.join("bus/pci/devices");
-        let vendors: Vec<u16> = names(pci.clone())
-            .into_iter()
-            .filter(|device| read(pci.join(device).join("class")).starts_with("0x03"))
-            .filter_map(|device| {
-                u16::from_str_radix(read(pci.join(device).join("vendor")).trim_start_matches("0x"), 16).ok()
-            })
-            .collect();
-
         System {
             firmware,
             disks,
-            gpu: gpu_of(&vendors),
+            gpus: tau_hardware::Machine::detect_in(root).gpus,
         }
-    }
-}
-
-/// With two GPUs the one that needs its own driver decides: a laptop with Intel and NVIDIA
-/// needs the NVIDIA packages, the Intel ones come with Mesa anyway.
-fn gpu_of(vendors: &[u16]) -> Gpu {
-    if vendors.contains(&0x10de) {
-        Gpu::Nvidia
-    } else if vendors.contains(&0x1002) {
-        Gpu::Amd
-    } else if vendors.contains(&0x8086) {
-        Gpu::Intel
-    } else {
-        Gpu::Generic
     }
 }
 
@@ -264,7 +241,7 @@ pub struct Plan {
     /// The xkb layout the desktop types with.
     pub keyboard: String,
     pub timezone: String,
-    pub gpu: Gpu,
+    pub gpus: Vec<Gpu>,
     pub kernel: String,
     pub kernel_params: String,
     pub autologin: bool,
@@ -432,7 +409,10 @@ impl Plan {
             keymap: answers.keymap,
             keyboard,
             timezone: answers.timezone,
-            gpu: answers.gpu.unwrap_or(system.gpu),
+            gpus: answers
+                .gpu
+                .map(|gpu| vec![gpu])
+                .unwrap_or_else(|| system.gpus.clone()),
             kernel: answers.kernel,
             kernel_params: answers.kernel_params.trim().to_string(),
             autologin: answers.autologin,
@@ -475,7 +455,7 @@ pub(crate) mod tests {
                     partitions: 1,
                 },
             ],
-            gpu: Gpu::Amd,
+            gpus: vec![Gpu::Amd],
         }
     }
 
@@ -495,7 +475,7 @@ pub(crate) mod tests {
         assert_eq!(plan.boot, "/dev/nvme0n1p1");
         assert_eq!(plan.root, "/dev/nvme0n1p2");
         assert_eq!(plan.root_device, "/dev/nvme0n1p2");
-        assert_eq!(plan.gpu, Gpu::Amd);
+        assert_eq!(plan.gpus, [Gpu::Amd]);
 
         let encrypted = Answers {
             encryption: Some("pass phrase".into()),
@@ -504,7 +484,8 @@ pub(crate) mod tests {
         };
         let plan = Plan::new(encrypted, &system(), UUID).unwrap();
         assert_eq!(plan.root_device, "/dev/mapper/root");
-        assert_eq!(plan.gpu, Gpu::Nvidia);
+        // one named in the answers replaces what was found
+        assert_eq!(plan.gpus, [Gpu::Nvidia]);
     }
 
     #[test]
@@ -655,15 +636,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_gpu_that_needs_a_driver_decides() {
-        assert_eq!(gpu_of(&[0x8086, 0x10de]), Gpu::Nvidia);
-        assert_eq!(gpu_of(&[0x8086, 0x1002]), Gpu::Amd);
-        assert_eq!(gpu_of(&[0x8086]), Gpu::Intel);
-        assert_eq!(gpu_of(&[0x1af4]), Gpu::Generic);
-        assert_eq!(gpu_of(&[]), Gpu::Generic);
-    }
-
-    #[test]
     fn detects_a_machine_from_sys() {
         let root = std::env::temp_dir().join(format!("tauos-install-{}-sys", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -696,8 +668,10 @@ pub(crate) mod tests {
         );
         write("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n");
         write("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n");
+        write("sys/bus/pci/devices/0000:00:02.0/device", "0x9a49\n");
         write("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n");
         write("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+        write("sys/bus/pci/devices/0000:01:00.0/device", "0x25a2\n");
         write("sys/bus/pci/devices/0000:00:1f.3/class", "0x040300\n");
         write("sys/bus/pci/devices/0000:00:1f.3/vendor", "0x1002\n");
 
@@ -728,8 +702,8 @@ pub(crate) mod tests {
                 ("/dev/vda", DiskKind::Virtual, 0),
             ]
         );
-        // the AMD device is a sound card, not a GPU
-        assert_eq!(system.gpu, Gpu::Nvidia);
+        // a laptop with both, and the AMD device is a sound card, not a GPU
+        assert_eq!(system.gpus, [Gpu::Intel, Gpu::Nvidia]);
         std::fs::remove_dir_all(&root).unwrap();
 
         let empty = System::detect_in(&root);

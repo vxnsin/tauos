@@ -99,6 +99,12 @@ pub const GROUPS: &[Group] = &[
         name: "Games",
         programs: &[
             program(
+                "heroic",
+                "Heroic",
+                "Games from Epic, GOG and Amazon, run through Proton or Wine.",
+                &["heroic-games-launcher"],
+            ),
+            program(
                 "lutris",
                 "Lutris",
                 "Games from GOG, Epic, Battle.net and old discs.",
@@ -121,6 +127,29 @@ pub const GROUPS: &[Group] = &[
                 "LACT",
                 "Fan curves, power limits and clocks of the graphics card.",
                 &["lact"],
+            ),
+        ],
+    },
+    Group {
+        name: "Windows games",
+        programs: &[
+            program(
+                "proton-ge",
+                "Proton-GE",
+                "Proton with fixes and video codecs Valve's lacks. Pick it per game in Steam.",
+                &["proton-ge-custom"],
+            ),
+            program(
+                "protontricks",
+                "Protontricks",
+                "Adds what a single Steam game is missing to its Proton prefix.",
+                &["protontricks"],
+            ),
+            program(
+                "wine",
+                "Wine",
+                "Windows programs outside Steam, with winetricks.",
+                &["wine", "winetricks"],
             ),
         ],
     },
@@ -209,12 +238,82 @@ pub const GROUPS: &[Group] = &[
                 "Documents, tables, slides.",
                 &["libreoffice-fresh"],
             ),
-            program("code", "Code", "The open build of VS Code.", &["code"]),
             program("gimp", "GIMP", "Image editing.", &["gimp"]),
             program("thunderbird", "Thunderbird", "E-mail.", &["thunderbird"]),
         ],
     },
+    Group {
+        name: "Coding",
+        programs: &[
+            program("zed", "Zed", "A fast editor, written in Rust.", &["zed"]),
+            program("code", "Code", "The open build of VS Code.", &["code"]),
+            program(
+                "intellij",
+                "IntelliJ IDEA",
+                "JetBrains' IDE for Java and Kotlin, the open edition.",
+                &["intellij-idea-oss"],
+            ),
+            program(
+                "pycharm",
+                "PyCharm",
+                "JetBrains' IDE for Python.",
+                &["pycharm-community-edition"],
+            ),
+            program("neovim", "Neovim", "The editor in the terminal.", &["neovim"]),
+            program(
+                "git",
+                "Git",
+                "Git and gh, the GitHub command.",
+                &["git", "github-cli"],
+            ),
+            program(
+                "rust",
+                "Rust",
+                "rustup, which installs Rust and cargo.",
+                &["rustup"],
+            ),
+            program(
+                "node",
+                "Node.js",
+                "JavaScript outside the browser, with npm.",
+                &["nodejs", "npm"],
+            ),
+            program("java", "Java", "The current OpenJDK.", &["jdk-openjdk"]),
+        ],
+    },
 ];
+
+/// A whole set of programs picked at once, for what the computer is mostly for.
+pub struct Profile {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Ids of programs in the groups.
+    pub programs: &'static [&'static str],
+    /// Turns Steam and the 32-bit drivers on with it.
+    pub games: bool,
+}
+
+pub const PROFILES: &[Profile] = &[
+    Profile {
+        id: "gaming",
+        name: "Gaming",
+        about: "Steam, Heroic and Lutris, Proton-GE, Discord and OBS.",
+        programs: &["heroic", "lutris", "proton-ge", "protontricks", "discord", "obs"],
+        games: true,
+    },
+    Profile {
+        id: "coding",
+        name: "Coding",
+        about: "Zed and Code, Git, Rust, Node.js and Java.",
+        programs: &["zed", "code", "git", "rust", "node", "java"],
+        games: false,
+    },
+];
+
+pub fn profile(id: &str) -> Option<&'static Profile> {
+    PROFILES.iter().find(|profile| profile.id == id)
+}
 
 pub fn terminal(id: &str) -> Option<&'static Program> {
     TERMINALS.iter().find(|program| program.id == id)
@@ -259,6 +358,11 @@ mod tests {
                 "{}",
                 program.id
             );
+        }
+        for profile in PROFILES {
+            for id in profile.programs {
+                assert!(extra(id).is_some(), "{} names {id}", profile.id);
+            }
         }
         assert!(browser(NO_BROWSER).is_none());
         assert_eq!(TERMINALS.iter().filter(|program| program.recommended).count(), 1);

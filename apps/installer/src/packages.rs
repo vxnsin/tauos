@@ -1,4 +1,4 @@
-use crate::{Bootloader, Filesystem, Gpu, Plan};
+use crate::{Bootloader, Filesystem, Plan};
 
 const BASE: &[&str] = &[
     "base",
@@ -37,27 +37,15 @@ const DESKTOP: &[&str] = &[
     "ttf-tau-symbols",
 ];
 
-const GAMES: &[&str] = &["steam", "gamescope", "mangohud", "lib32-mangohud", "tauos-gaming"];
-
-fn gpu(gpu: Gpu, games: bool) -> Vec<&'static str> {
-    let (native, lib32): (&[&str], &[&str]) = match gpu {
-        Gpu::Amd => (&["mesa", "vulkan-radeon"], &["lib32-mesa", "lib32-vulkan-radeon"]),
-        Gpu::Intel => (
-            &["mesa", "vulkan-intel", "intel-media-driver"],
-            &["lib32-mesa", "lib32-vulkan-intel"],
-        ),
-        Gpu::Nvidia => (&["nvidia-open-dkms", "nvidia-utils"], &["lib32-nvidia-utils"]),
-        // Vulkan drawn by the CPU. Without a Vulkan driver named here pacman picks one for
-        // Steam by itself, and it picks NVIDIA's.
-        Gpu::Generic => (&["mesa", "vulkan-swrast"], &["lib32-mesa", "lib32-vulkan-swrast"]),
-    };
-    // The 32-bit halves are only there for Steam and Proton
-    let mut packages = native.to_vec();
-    if games {
-        packages.extend(lib32);
-    }
-    packages
-}
+const GAMES: &[&str] = &[
+    "steam",
+    "gamescope",
+    "mangohud",
+    "lib32-mangohud",
+    "gamemode",
+    "lib32-gamemode",
+    "tauos-gaming",
+];
 
 /// Everything pacstrap installs for this plan, each package once, in a stable order.
 pub fn packages(plan: &Plan) -> Vec<String> {
@@ -65,7 +53,7 @@ pub fn packages(plan: &Plan) -> Vec<String> {
     list.push(&plan.kernel);
     // dkms builds the NVIDIA module against the kernel's headers
     let headers = format!("{}-headers", plan.kernel);
-    if plan.gpu == Gpu::Nvidia {
+    if tau_hardware::needs_headers(&plan.gpus) {
         list.push(&headers);
     }
     match plan.bootloader {
@@ -82,7 +70,7 @@ pub fn packages(plan: &Plan) -> Vec<String> {
         list.push("cryptsetup");
     }
     list.extend(DESKTOP);
-    list.extend(gpu(plan.gpu, plan.games));
+    list.extend(tau_hardware::drivers(&plan.gpus, plan.games));
     if plan.games {
         list.extend(GAMES);
     }
@@ -104,8 +92,8 @@ pub fn packages(plan: &Plan) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Answers;
     use crate::plan::tests::{UUID, answers, system};
+    use crate::{Answers, Gpu};
 
     fn for_gpu(gpu: Gpu, games: bool) -> Vec<String> {
         let answers = Answers {

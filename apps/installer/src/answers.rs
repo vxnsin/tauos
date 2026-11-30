@@ -62,15 +62,7 @@ pub enum Bootloader {
     SystemdBoot,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Gpu {
-    Amd,
-    Intel,
-    Nvidia,
-    /// A virtual machine, or nothing that needs a driver of its own.
-    Generic,
-}
+pub use tau_hardware::Gpu;
 
 impl Default for Answers {
     fn default() -> Answers {
