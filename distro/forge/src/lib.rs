@@ -220,7 +220,9 @@ mod tests {
             [
                 "glint",
                 "goxlr-utility",
+                "heroic-games-launcher",
                 "millennium",
+                "proton-ge-custom",
                 "spicetify-cli",
                 "tau",
                 "tauos-base",

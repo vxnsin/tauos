@@ -81,6 +81,7 @@ pub fn packages(plan: &Plan) -> Vec<String> {
     for program in &plan.programs {
         list.extend(program.packages);
     }
+    list.extend(plan.packages.iter().map(String::as_str));
 
     let mut seen = std::collections::BTreeSet::new();
     list.into_iter()
@@ -126,6 +127,7 @@ mod tests {
                     terminal: "kitty".into(),
                     browser: "none".into(),
                     programs: vec!["discord".into(), "spotify".into(), "discord".into()],
+                    packages: vec!["htop".into()],
                     ..answers()
                 },
                 &system(),
@@ -134,6 +136,7 @@ mod tests {
             .unwrap(),
         );
         assert!(has(&picked, "kitty") && has(&picked, "discord") && has(&picked, "spotify-launcher"));
+        assert!(has(&picked, "htop"));
         assert!(!has(&picked, "alacritty") && !has(&picked, "firefox"));
         assert!(has(&generic, "alacritty") && has(&generic, "firefox"));
         // the 32-bit halves are for Steam only

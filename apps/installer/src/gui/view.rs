@@ -797,22 +797,47 @@ fn programs(app: &App) -> Element<'_, Message> {
         ),
         grid(profiles, 3),
         titled(
-            "Terminal",
-            "The window for typed commands. Super+Return opens it."
+            "Store",
+            "Search the programs below and everything else the repositories have."
         ),
-        grid(terminals, 3),
-        titled("Browser", "One to start with."),
-        grid(browsers, 3),
-        titled("Games", "Leave Steam on if you want to play."),
-        switch(
+        field("Search, like blender or htop", &app.store_search).on_input(Message::StoreSearch),
+    ]
+    .spacing(gap::LARGE - 4.0);
+
+    // packages picked by name stay in sight, so they can be dropped again
+    let by_name: Vec<Element<'_, Message>> = answers
+        .packages
+        .iter()
+        .map(|name| package_card(name, "", "Picked from the store.", true))
+        .collect();
+    if !by_name.is_empty() {
+        page = page.push(titled("Your own picks", "Press one to take it back out."));
+        page = page.push(grid(by_name, 3));
+    }
+
+    if !app.store_search.trim().is_empty() {
+        page = page.push(store(app));
+        return scrollable(page.padding(iced::Padding::ZERO.right(14)))
+            .height(Fill)
+            .into();
+    }
+
+    page = page
+        .push(titled(
+            "Terminal",
+            "The window for typed commands. Super+Return opens it.",
+        ))
+        .push(grid(terminals, 3))
+        .push(titled("Browser", "One to start with."))
+        .push(grid(browsers, 3))
+        .push(titled("Games", "Leave Steam on if you want to play."))
+        .push(switch(
             "Steam and what games need",
             Some("Recommended"),
             "Steam, gamescope, MangoHud and the 32-bit drivers.",
             answers.games,
             Message::Games,
-        ),
-    ]
-    .spacing(gap::LARGE - 4.0);
+        ));
     for group in catalog::GROUPS {
         let cards = group
             .programs
@@ -830,6 +855,71 @@ fn programs(app: &App) -> Element<'_, Message> {
     scrollable(page.padding(iced::Padding::ZERO.right(14)))
         .height(Fill)
         .into()
+}
+
+/// A package from the repositories, picked by its own name.
+fn package_card<'a>(name: &str, repo: &str, about: &str, taken: bool) -> Element<'a, Message> {
+    choice(
+        taken,
+        column![
+            Row::new()
+                .push(text(name.to_string()).font(font::strong()).size(15))
+                .push((!repo.is_empty()).then(|| tag(repo.to_string())))
+                .spacing(gap::NORMAL)
+                .align_y(Alignment::Center),
+            hint(about.to_string()).size(13),
+        ]
+        .spacing(4),
+    )
+    .on_press(Message::Package(name.to_string()))
+    .into()
+}
+
+/// What a search finds: the catalog's programs first, then the repositories' packages
+/// that no program here brings already.
+fn store(app: &App) -> Element<'_, Message> {
+    let answers = &app.answers;
+    let titled = |name: &'static str, about: &'static str| column![heading(name), hint(about)].spacing(4);
+    let mut results = Column::new().spacing(gap::LARGE - 4.0);
+
+    let programs: Vec<Element<'_, Message>> = catalog::matching(&app.store_search)
+        .into_iter()
+        .map(|program| {
+            let taken = answers.programs.iter().any(|id| id == program.id);
+            program_card(program, taken, Message::Program(program.id))
+        })
+        .collect();
+    if !programs.is_empty() {
+        results = results
+            .push(titled("Programs", "Tried on TauOS, with a word about each."))
+            .push(grid(programs, 3));
+    }
+
+    let packages: Vec<Element<'_, Message>> = app
+        .found
+        .iter()
+        .filter(|found| !catalog::in_catalog(&found.name))
+        .map(|found| {
+            let taken = answers.packages.contains(&found.name);
+            package_card(&found.name, &found.repo, &found.about, taken)
+        })
+        .collect();
+    if packages.is_empty() {
+        let words = if app.store_search.trim().chars().count() < 2 {
+            "Type one more letter to search the repositories."
+        } else {
+            "Nothing more in the repositories, or the search is still running."
+        };
+        results = results.push(hint(words));
+    } else {
+        results = results
+            .push(titled(
+                "From the repositories",
+                "Installed as they are, without TauOS setting them up.",
+            ))
+            .push(grid(packages, 3));
+    }
+    results.into()
 }
 
 fn summary(app: &App) -> Element<'_, Message> {
@@ -886,6 +976,7 @@ fn summary(app: &App) -> Element<'_, Message> {
             .filter_map(|id| catalog::extra(id))
             .map(|program| program.name),
     );
+    picked.extend(answers.packages.iter().map(String::as_str));
     let extras = if picked.is_empty() {
         "none".to_string()
     } else {

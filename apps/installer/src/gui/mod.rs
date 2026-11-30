@@ -136,6 +136,11 @@ pub enum Message {
     /// Takes a program if it is not taken yet, and drops it if it is.
     Program(&'static str),
     Profile(&'static str),
+    StoreSearch(String),
+    /// What the repositories have for a search, which may be an older one by now.
+    Found(String, Vec<work::Found>),
+    /// Takes a package by its name if it is not taken yet, and drops it if it is.
+    Package(String),
     Install,
     Online(Option<bool>),
     CheckOnline,
@@ -199,9 +204,11 @@ pub struct App {
     /// Whether the internet is reached, as far as that can be told.
     pub online: Option<bool>,
     pub progress: Progress,
+    /// What is typed into the store's search, and what the repositories have for it.
+    pub store_search: String,
+    pub found: Vec<work::Found>,
 }
 
-/// What a page still needs before the next one, in words for the person installing.
 /// Whether every program of the profile is picked.
 pub fn profile_taken(programs: &[String], profile: &crate::catalog::Profile) -> bool {
     profile
@@ -210,6 +217,7 @@ pub fn profile_taken(programs: &[String], profile: &crate::catalog::Profile) -> 
         .all(|id| programs.iter().any(|taken| taken == id))
 }
 
+/// What a page still needs before the next one, in words for the person installing.
 pub fn missing(app: &App, page: Page) -> Vec<String> {
     let problems = Plan::new(app.to_answers(), &app.system, &app.uuid)
         .err()
@@ -224,7 +232,9 @@ pub fn missing(app: &App, page: Page) -> Vec<String> {
                 Problem::Locale | Problem::Timezone => Page::Region,
                 Problem::Keymap | Problem::Keyboard => Page::Keyboard,
                 Problem::Theme | Problem::Layout => Page::Desktop,
-                Problem::Terminal | Problem::Browser | Problem::Program(_) => Page::Programs,
+                Problem::Terminal | Problem::Browser | Problem::Program(_) | Problem::Package(_) => {
+                    Page::Programs
+                }
                 Problem::Kernel | Problem::KernelParams => Page::Summary,
             };
             on == page
@@ -288,6 +298,8 @@ impl App {
             hex: Slot::ALL.map(|slot| slot.of(&Picks::default()).to_string()),
             online: None,
             progress: Progress::default(),
+            store_search: String::new(),
+            found: Vec::new(),
         };
         app.set_keyboard(0);
         // one disk that fits is the one; with more, the choice is made by hand
@@ -530,6 +542,38 @@ impl App {
                         }
                     }
                     self.answers.games |= profile.games;
+                }
+            }
+            Message::StoreSearch(typed) => {
+                self.store_search = typed;
+                let query = self.store_search.trim().to_string();
+                // one letter matches half the repositories
+                if query.chars().count() < 2 {
+                    self.found.clear();
+                    return Task::none();
+                }
+                // a rehearsal runs on someone's own machine, whose package lists are theirs
+                let may_fetch = !self.rehearsal;
+                return Task::perform(
+                    async move {
+                        let found = work::search(query.clone(), may_fetch);
+                        (query, found)
+                    },
+                    |(query, found)| Message::Found(query, found),
+                );
+            }
+            Message::Found(query, found) => {
+                if query == self.store_search.trim() {
+                    self.found = found;
+                }
+            }
+            Message::Package(name) => {
+                let packages = &mut self.answers.packages;
+                match packages.iter().position(|taken| *taken == name) {
+                    Some(at) => {
+                        packages.remove(at);
+                    }
+                    None => packages.push(name),
                 }
             }
             Message::Install => {
@@ -813,6 +857,32 @@ mod tests {
         typed(&mut app, [Message::Profile("gaming")]);
         // what the profile brought goes, what was picked besides it stays
         assert_eq!(app.answers.programs, ["spotify"]);
+    }
+
+    #[test]
+    fn the_store_takes_packages_by_name_and_drops_old_results() {
+        let mut app = app();
+        let htop = crate::gui::work::Found {
+            name: "htop".into(),
+            repo: "extra".into(),
+            about: "Interactive process viewer".into(),
+        };
+        app.store_search = "htop".into();
+        typed(
+            &mut app,
+            [
+                // a search for "ht" that comes back after "htop" was typed
+                Message::Found("ht".into(), vec![htop.clone(), htop.clone()]),
+                Message::Found("htop".into(), vec![htop.clone()]),
+                Message::Package("htop".into()),
+                Message::Package("btop".into()),
+                Message::Package("htop".into()),
+            ],
+        );
+        assert_eq!(app.found, [htop]);
+        assert_eq!(app.answers.packages, ["btop"]);
+        typed(&mut app, [Message::StoreSearch("h".into())]);
+        assert!(app.found.is_empty(), "one letter searches for nothing");
     }
 
     #[test]

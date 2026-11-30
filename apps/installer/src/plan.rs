@@ -173,6 +173,8 @@ pub enum Problem {
     Browser,
     /// A program the catalog does not have.
     Program(String),
+    /// Something that cannot be the name of a package.
+    Package(String),
     /// A bootloader this machine cannot start with.
     Bootloader,
 }
@@ -210,6 +212,7 @@ impl fmt::Display for Problem {
             Problem::Terminal => write!(f, "terminal: alacritty, kitty or ghostty"),
             Problem::Browser => write!(f, "browser: firefox, chromium, vivaldi, librewolf or none"),
             Problem::Program(id) => write!(f, "programs: there is no {id}"),
+            Problem::Package(name) => write!(f, "packages: \"{name}\" is no package name"),
         }
     }
 }
@@ -255,6 +258,8 @@ pub struct Plan {
     pub browser: Option<&'static Program>,
     /// More programs, each once, in the order they were named.
     pub programs: Vec<&'static Program>,
+    /// Packages picked by name, each once.
+    pub packages: Vec<String>,
 }
 
 impl Plan {
@@ -383,6 +388,21 @@ impl Plan {
             }
         }
 
+        // What pacman accepts as a name. A leading - would be read as an option.
+        let mut packages: Vec<String> = Vec::new();
+        for name in &answers.packages {
+            let ok = !name.is_empty()
+                && !name.starts_with(['-', '.'])
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "@._+-".contains(c));
+            if !ok {
+                problems.push(Problem::Package(name.clone()));
+            } else if !packages.contains(name) {
+                packages.push(name.clone());
+            }
+        }
+
         let (Some(disk), Some(terminal)) = (disk.filter(|_| problems.is_empty()), terminal) else {
             return Err(problems);
         };
@@ -427,6 +447,7 @@ impl Plan {
             terminal,
             browser,
             programs,
+            packages,
         })
     }
 }
@@ -486,6 +507,33 @@ pub(crate) mod tests {
         assert_eq!(plan.root_device, "/dev/mapper/root");
         // one named in the answers replaces what was found
         assert_eq!(plan.gpus, [Gpu::Nvidia]);
+    }
+
+    #[test]
+    fn packages_by_name_must_be_names() {
+        let picked = Answers {
+            packages: vec![
+                "htop".into(),
+                "lib32-gamemode".into(),
+                "htop".into(),
+                "gtk+3".into(),
+            ],
+            ..answers()
+        };
+        let plan = Plan::new(picked, &system(), UUID).unwrap();
+        assert_eq!(plan.packages, ["htop", "lib32-gamemode", "gtk+3"]);
+
+        let bad = Answers {
+            packages: vec!["--overwrite=*".into(), "Firefox".into(), "".into(), "a b".into()],
+            ..answers()
+        };
+        let problems = Plan::new(bad, &system(), UUID).unwrap_err();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .all(|problem| matches!(problem, Problem::Package(_)))
+        );
     }
 
     #[test]

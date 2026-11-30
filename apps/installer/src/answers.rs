@@ -41,6 +41,8 @@ pub struct Answers {
     pub browser: String,
     /// More programs, by the ids the catalog has for them, like `discord`.
     pub programs: Vec<String>,
+    /// Packages from the repositories by their own names, found in the installer's search.
+    pub packages: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +91,7 @@ impl Default for Answers {
             terminal: "alacritty".to_string(),
             browser: "firefox".to_string(),
             programs: Vec::new(),
+            packages: Vec::new(),
         }
     }
 }

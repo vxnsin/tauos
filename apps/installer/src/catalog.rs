@@ -184,6 +184,12 @@ pub const GROUPS: &[Group] = &[
             ),
             program("mpv", "mpv", "Plays every video file.", &["mpv"]),
             program(
+                "vlc",
+                "VLC",
+                "Videos, DVDs and streams, with a menu for everything.",
+                &["vlc"],
+            ),
+            program(
                 "obs",
                 "OBS Studio",
                 "Records and streams the screen.",
@@ -238,8 +244,57 @@ pub const GROUPS: &[Group] = &[
                 "Documents, tables, slides.",
                 &["libreoffice-fresh"],
             ),
-            program("gimp", "GIMP", "Image editing.", &["gimp"]),
             program("thunderbird", "Thunderbird", "E-mail.", &["thunderbird"]),
+            program(
+                "obsidian",
+                "Obsidian",
+                "Notes that link to each other.",
+                &["obsidian"],
+            ),
+            program(
+                "okular",
+                "Okular",
+                "Reads PDFs and lets you mark them up.",
+                &["okular"],
+            ),
+            program(
+                "keepassxc",
+                "KeePassXC",
+                "Passwords in one encrypted file.",
+                &["keepassxc"],
+            ),
+        ],
+    },
+    Group {
+        name: "Creating",
+        programs: &[
+            program("gimp", "GIMP", "Image editing.", &["gimp"]),
+            program(
+                "krita",
+                "Krita",
+                "Painting and drawing with a tablet.",
+                &["krita"],
+            ),
+            program(
+                "inkscape",
+                "Inkscape",
+                "Vector graphics: logos, icons, posters.",
+                &["inkscape"],
+            ),
+            program(
+                "blender",
+                "Blender",
+                "3D models, animation and rendering.",
+                &["blender"],
+            ),
+            program("kdenlive", "Kdenlive", "Cuts videos.", &["kdenlive"]),
+            program("audacity", "Audacity", "Records and cuts sound.", &["audacity"]),
+            program(
+                "handbrake",
+                "HandBrake",
+                "Makes videos smaller or turns them into another format.",
+                &["handbrake"],
+            ),
         ],
     },
     Group {
@@ -303,13 +358,66 @@ pub const PROFILES: &[Profile] = &[
         games: true,
     },
     Profile {
+        id: "streaming",
+        name: "Streaming",
+        about: "OBS, Kdenlive, Easy Effects for the microphone, Discord.",
+        programs: &["obs", "kdenlive", "easyeffects", "discord", "handbrake"],
+        games: false,
+    },
+    Profile {
         id: "coding",
         name: "Coding",
         about: "Zed and Code, Git, Rust, Node.js and Java.",
         programs: &["zed", "code", "git", "rust", "node", "java"],
         games: false,
     },
+    Profile {
+        id: "creating",
+        name: "Art and design",
+        about: "GIMP, Krita, Inkscape and Blender.",
+        programs: &["gimp", "krita", "inkscape", "blender"],
+        games: false,
+    },
+    Profile {
+        id: "office",
+        name: "Office and school",
+        about: "LibreOffice, Thunderbird, Obsidian, Okular, KeePassXC.",
+        programs: &["libreoffice", "thunderbird", "obsidian", "okular", "keepassxc"],
+        games: false,
+    },
+    Profile {
+        id: "media",
+        name: "Music and films",
+        about: "Spotify, mpv and VLC, Easy Effects.",
+        programs: &["spotify", "mpv", "vlc", "easyeffects"],
+        games: false,
+    },
 ];
+
+/// Catalog programs whose name, id or line matches what was typed, as in a store.
+pub fn matching(query: &str) -> Vec<&'static Program> {
+    let query = query.trim().to_lowercase();
+    GROUPS
+        .iter()
+        .flat_map(|group| group.programs)
+        .filter(|program| {
+            !query.is_empty()
+                && (program.name.to_lowercase().contains(&query)
+                    || program.id.contains(&query)
+                    || program.about.to_lowercase().contains(&query)
+                    || program.packages.iter().any(|package| package.contains(&query)))
+        })
+        .collect()
+}
+
+/// Whether a catalog program brings this package, so a search result for it is not
+/// shown twice.
+pub fn in_catalog(package: &str) -> bool {
+    GROUPS
+        .iter()
+        .flat_map(|group| group.programs)
+        .any(|program| program.packages.contains(&package))
+}
 
 pub fn profile(id: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|profile| profile.id == id)
@@ -365,6 +473,10 @@ mod tests {
             }
         }
         assert!(browser(NO_BROWSER).is_none());
+        let names: Vec<&str> = matching("VIDEO").iter().map(|program| program.id).collect();
+        assert!(names.contains(&"kdenlive") && names.contains(&"mpv"), "{names:?}");
+        assert!(matching("   ").is_empty());
+        assert!(in_catalog("obs-studio") && !in_catalog("htop"));
         assert_eq!(TERMINALS.iter().filter(|program| program.recommended).count(), 1);
         assert_eq!(BROWSERS.iter().filter(|program| program.recommended).count(), 1);
     }
