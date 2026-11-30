@@ -102,6 +102,60 @@ pub fn game_mode(state: Option<&str>, out: &mut impl Write) -> Result {
     client.call::<()>(call).map_err(text)
 }
 
+/// The GPUs, and the driver packages they need that are not installed. With `install`
+/// pacman fetches those; tau-hardware.service does that at every boot.
+pub fn hardware(install: bool, out: &mut impl Write) -> Result {
+    let machine = tau_hardware::Machine::detect();
+    let names: Vec<&str> = machine.gpus.iter().map(|gpu| gpu.name()).collect();
+    writeln!(out, "graphics: {}", names.join(", ")).map_err(text)?;
+    if let Some(handheld) = machine.handheld {
+        writeln!(out, "device: {}", handheld.name()).map_err(text)?;
+    }
+
+    // Steam is what the 32-bit halves are there for
+    let games = !pacman(&["-Qq", "steam"]).is_empty();
+    let kernels = pacman(&["-Qq", "linux", "linux-lts", "linux-zen", "linux-hardened"]);
+    let wanted = tau_hardware::wanted(&machine.gpus, games, &kernels);
+    let mut args = vec!["-T"];
+    args.extend(wanted.iter().map(String::as_str));
+    // -T names what is not installed and nothing else
+    let missing = pacman(&args);
+    if missing.is_empty() {
+        return writeln!(out, "drivers: all there").map_err(text);
+    }
+    writeln!(out, "missing: {}", missing.join(" ")).map_err(text)?;
+    if !install {
+        return Ok(());
+    }
+    let status = std::process::Command::new("pacman")
+        .args(["-S", "--needed", "--noconfirm"])
+        .args(&missing)
+        .status()
+        .map_err(|err| format!("pacman: {err}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("pacman could not install {}", missing.join(" ")))
+    }
+}
+
+/// The names pacman prints, one per line. What it says on stderr, like a package that is
+/// not installed, is no error here.
+fn pacman(args: &[&str]) -> Vec<String> {
+    std::process::Command::new("pacman")
+        .args(args)
+        .output()
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 // A setting is written to the file either way; the running desktop is only told when it runs.
 fn tell_daemon(call: DaemonCall) -> Result {
     match Client::<DaemonCall, DaemonEvent>::connect(Endpoint::Daemon) {

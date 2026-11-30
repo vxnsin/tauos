@@ -71,6 +71,12 @@ check() {{
                 package.share.join(" ")
             ));
         }
+        if !package.units.is_empty() {
+            out.push_str(&format!(
+                "  install -Dm0644 -t \"$pkgdir/usr/lib/systemd/system/\" {}\n",
+                package.units.join(" ")
+            ));
+        }
         out.push_str("}\n");
     }
     out

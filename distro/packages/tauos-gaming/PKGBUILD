@@ -1,11 +1,32 @@
 # Maintainer: vxnsin <vxnsin@icloud.com>
 pkgname=tauos-gaming
 pkgver=0.1.0
-pkgrel=1
-pkgdesc="TauOS: Steam and what games need"
+pkgrel=2
+pkgdesc="TauOS: Steam, what games need, and the system set up for them"
 arch=(any)
 url="https://github.com/vxnsin/tauos"
 license=(LicenseRef-undecided)
-depends=(steam gamescope mangohud lib32-mangohud lib32-mesa lib32-vulkan-icd-loader)
+depends=(steam gamescope mangohud lib32-mangohud gamemode lib32-gamemode lib32-mesa lib32-vulkan-icd-loader)
 
-package() { :; }
+package() {
+  # A program that splits an atomic operation across two cache lines stalls the whole CPU,
+  # and the kernel slows it down on purpose as a warning. Some games do it all the time;
+  # SteamOS turns the slowdown off.
+  install -Dm0644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/70-tauos-gaming.conf" <<'EOF'
+kernel.split_lock_mitigate = 0
+EOF
+
+  # NT synchronization in the kernel: Proton and Wine wait on many objects at once much
+  # faster with it than through wineserver
+  install -Dm0644 /dev/stdin "$pkgdir/usr/lib/modules-load.d/tauos-ntsync.conf" <<'EOF'
+ntsync
+EOF
+
+  # NVMe disks sort requests better than any scheduler, SATA SSDs want a light one and
+  # hard disks one that keeps loading a game from starving everything else
+  install -Dm0644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/60-tauos-ioschedulers.rules" <<'EOF'
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none"
+ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+EOF
+}

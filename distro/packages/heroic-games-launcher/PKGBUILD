@@ -1,0 +1,23 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=heroic-games-launcher
+pkgver=2.22.4
+pkgrel=1
+pkgdesc="Games from Epic, GOG and Amazon, as its developers build it"
+arch=(x86_64)
+url="https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher"
+license=(GPL-3.0-only)
+depends=(which gtk3 nss alsa-lib libcups nspr at-spi2-core python libgcc glibc zlib)
+optdepends=('gamemode: games with gamemoderun' 'gamescope: games in their own compositor'
+            'mangohud: the frame rate over the game' 'rsync: moving games with rsync')
+# Electron's own files must stay as they are
+options=(!strip !debug)
+# the developers' own Arch package, which is a tarball of usr/ and opt/
+source=("$url/releases/download/v$pkgver/Heroic-$pkgver-linux-x64.pacman")
+noextract=("Heroic-$pkgver-linux-x64.pacman")
+sha256sums=(a5a798ee49bb4a20d3d163f46f39382389974cf4f818b49aa715e1b74d2a0eb0)
+
+package() {
+  tar --extract --xz --directory="$pkgdir" --file="Heroic-$pkgver-linux-x64.pacman" usr opt
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/Heroic/heroic "$pkgdir/usr/bin/heroic"
+}

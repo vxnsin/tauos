@@ -134,6 +134,39 @@ pub enum DaemonEvent {
     GameModeChanged(bool),
 }
 
+/// A headset, mouse, controller or anything else with a battery that is not the
+/// computer's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peripheral {
+    /// `vendor:product` in hex when known, else the kernel's name for it.
+    pub id: String,
+    pub name: String,
+    /// More than one where a device has several, like a headset and the spare in its base.
+    pub batteries: Vec<Battery>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Battery {
+    pub label: Option<String>,
+    pub percent: u8,
+    pub charging: bool,
+}
+
+/// Calls the battery bridge takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryCall {
+    /// Answers with every peripheral that has a battery right now.
+    Peripherals,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryEvent {
+    /// The whole list again, whenever a level, a charger or a device came or went.
+    Changed(Vec<Peripheral>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +197,19 @@ mod tests {
         assert_eq!(
             json(&DaemonEvent::GameModeChanged(true)),
             r#"{"game-mode-changed":true}"#
+        );
+        assert_eq!(json(&BatteryCall::Peripherals), r#""peripherals""#);
+        assert_eq!(
+            json(&BatteryEvent::Changed(vec![Peripheral {
+                id: "1038:12e0".into(),
+                name: "Arctis Nova Pro Wireless".into(),
+                batteries: vec![Battery {
+                    label: None,
+                    percent: 75,
+                    charging: false
+                }],
+            }])),
+            r#"{"changed":[{"id":"1038:12e0","name":"Arctis Nova Pro Wireless","batteries":[{"label":null,"percent":75,"charging":false}]}]}"#
         );
     }
 
