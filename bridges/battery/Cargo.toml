@@ -1,0 +1,10 @@
+[package]
+name = "tau-bridge-battery"
+version.workspace = true
+edition.workspace = true
+description = "The batteries of headsets, mice and controllers in the shell"
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+tau-ipc = { path = "../../crates/ipc" }

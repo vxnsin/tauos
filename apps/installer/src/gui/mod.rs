@@ -1,5 +1,6 @@
 //! The installer as a window: a page per question, then the install with its progress.
 
+pub mod icons;
 mod places;
 mod view;
 pub use view::view;
@@ -19,6 +20,8 @@ const LOG_LINES: usize = 400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Page {
+    /// Simple or custom.
+    Welcome,
     Keyboard,
     Region,
     Disk,
@@ -41,29 +44,38 @@ impl Page {
         Page::Programs,
         Page::Summary,
     ];
+}
 
-    fn next(self) -> Page {
-        match self {
-            Page::Keyboard => Page::Region,
-            Page::Region => Page::Disk,
-            Page::Disk => Page::User,
-            Page::User => Page::Desktop,
-            Page::Desktop => Page::Programs,
-            Page::Programs => Page::Summary,
-            Page::Summary => Page::Install,
-            Page::Install | Page::Done => Page::Done,
-        }
-    }
+/// How much the installer asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The keyboard, the user, the disk and the programs; the rest is what is recommended.
+    Simple,
+    /// Every question.
+    Custom,
+}
 
-    fn back(self) -> Option<Page> {
+impl Mode {
+    /// The pages asked, in order. Language and time follow the keyboard where they are not
+    /// asked, and the colors stay the default theme's.
+    pub fn pages(self) -> &'static [Page] {
         match self {
-            Page::Keyboard | Page::Install | Page::Done => None,
-            Page::Region => Some(Page::Keyboard),
-            Page::Disk => Some(Page::Region),
-            Page::User => Some(Page::Disk),
-            Page::Desktop => Some(Page::User),
-            Page::Programs => Some(Page::Desktop),
-            Page::Summary => Some(Page::Programs),
+            Mode::Simple => &[
+                Page::Keyboard,
+                Page::User,
+                Page::Disk,
+                Page::Programs,
+                Page::Summary,
+            ],
+            Mode::Custom => &[
+                Page::Keyboard,
+                Page::Region,
+                Page::Disk,
+                Page::User,
+                Page::Desktop,
+                Page::Programs,
+                Page::Summary,
+            ],
         }
     }
 }
@@ -135,6 +147,20 @@ pub enum Message {
     Browser(&'static str),
     /// Takes a program if it is not taken yet, and drops it if it is.
     Program(&'static str),
+    Profile(&'static str),
+    /// Simple or custom, from the first page.
+    Mode(Mode),
+    /// Shows the browser, terminal and Steam in the simple install.
+    Basics,
+    /// A program's version, like Java 21.
+    Version(&'static str, &'static str),
+    /// A frame drawn while something moves.
+    Frame(iced::time::Instant),
+    StoreSearch(String),
+    /// What the repositories have for a search, which may be an older one by now.
+    Found(String, Vec<work::Found>),
+    /// Takes a package by its name if it is not taken yet, and drops it if it is.
+    Package(String),
     Install,
     Online(Option<bool>),
     CheckOnline,
@@ -198,6 +224,20 @@ pub struct App {
     /// Whether the internet is reached, as far as that can be told.
     pub online: Option<bool>,
     pub progress: Progress,
+    /// What is typed into the store's search, and what the repositories have for it.
+    pub store_search: String,
+    pub found: Vec<work::Found>,
+    /// None until simple or custom is picked on the first page.
+    pub mode: Option<Mode>,
+    /// The profiles picked. A program stays while any of them has it.
+    pub profiles: Vec<&'static str>,
+    /// Whether the simple install shows the browser, terminal and Steam to change.
+    pub basics_open: bool,
+    /// The programs' and packages' icons that were found, by catalog id or package name.
+    pub icons: icons::Icons,
+    /// The step the sidebar shows coming in, and the time the window last drew.
+    pub step_in: iced::Animation<bool>,
+    pub now: iced::time::Instant,
 }
 
 /// What a page still needs before the next one, in words for the person installing.
@@ -215,7 +255,11 @@ pub fn missing(app: &App, page: Page) -> Vec<String> {
                 Problem::Locale | Problem::Timezone => Page::Region,
                 Problem::Keymap | Problem::Keyboard => Page::Keyboard,
                 Problem::Theme | Problem::Layout => Page::Desktop,
-                Problem::Terminal | Problem::Browser | Problem::Program(_) => Page::Programs,
+                Problem::Terminal
+                | Problem::Browser
+                | Problem::Program(_)
+                | Problem::Package(_)
+                | Problem::Version(_) => Page::Programs,
                 Problem::Kernel | Problem::KernelParams => Page::Summary,
             };
             on == page
@@ -262,7 +306,7 @@ impl App {
             system,
             rehearsal,
             uuid,
-            page: Page::Keyboard,
+            page: Page::Welcome,
             answers,
             keyboard: 0,
             tried: String::new(),
@@ -279,7 +323,21 @@ impl App {
             hex: Slot::ALL.map(|slot| slot.of(&Picks::default()).to_string()),
             online: None,
             progress: Progress::default(),
+            store_search: String::new(),
+            found: Vec::new(),
+            mode: None,
+            profiles: Vec::new(),
+            basics_open: false,
+            icons: icons::Icons::load(),
+            step_in: iced::Animation::new(true).quick(),
+            now: iced::time::Instant::now(),
         };
+        // TauOS is made for games: the gaming set is where everyone starts
+        app.toggle_profile("gaming");
+        // a GoXLR plugged in gets the program that runs it
+        if app.system.devices.iter().any(|device| device.is_goxlr()) {
+            app.answers.programs.push("goxlr".to_string());
+        }
         app.set_keyboard(0);
         // one disk that fits is the one; with more, the choice is made by hand
         if let [disk] = app.fitting_disks().as_slice() {
@@ -315,7 +373,10 @@ impl App {
                     partitions: 1,
                 },
             ],
-            gpu: Gpu::Generic,
+            gpus: vec![Gpu::Generic],
+            cpu: None,
+            memory_gib: None,
+            devices: Vec::new(),
         }
     }
 
@@ -400,7 +461,59 @@ impl App {
             .filter(|zone| places::matches(zone, &self.zone_search))
     }
 
+    /// The page after this one in the picked flow, or the install after the summary.
+    fn next_page(&self) -> Option<Page> {
+        let pages = self.mode?.pages();
+        let at = pages.iter().position(|page| *page == self.page)?;
+        pages.get(at + 1).copied()
+    }
+
+    /// The page before; the first question goes back to simple or custom.
+    fn back_page(&self) -> Option<Page> {
+        let pages = self.mode?.pages();
+        match pages.iter().position(|page| *page == self.page)? {
+            0 => Some(Page::Welcome),
+            at => Some(pages[at - 1]),
+        }
+    }
+
+    /// Picks a profile's programs, or takes back those no other picked profile has.
+    pub fn toggle_profile(&mut self, id: &str) {
+        let Some(profile) = crate::catalog::profile(id) else {
+            return;
+        };
+        let programs = &mut self.answers.programs;
+        if let Some(at) = self.profiles.iter().position(|taken| *taken == profile.id) {
+            self.profiles.remove(at);
+            let kept: Vec<&str> = self
+                .profiles
+                .iter()
+                .filter_map(|other| crate::catalog::profile(other))
+                .flat_map(|other| other.programs.iter().copied())
+                .collect();
+            programs.retain(|taken| {
+                !profile.programs.contains(&taken.as_str()) || kept.contains(&taken.as_str())
+            });
+        } else {
+            self.profiles.push(profile.id);
+            for id in profile.programs {
+                let other = crate::catalog::other_of_pair(id);
+                let has = |name: &str| programs.iter().any(|taken| taken == name);
+                // someone who picked Vesktop keeps it instead of getting Discord too
+                if !has(id) && !other.is_some_and(has) {
+                    programs.push(id.to_string());
+                }
+            }
+            self.answers.games |= profile.games;
+        }
+    }
+
     fn go(&mut self, page: Page) -> Task<Message> {
+        if page != self.page {
+            self.step_in = iced::Animation::new(false)
+                .quick()
+                .go(true, iced::time::Instant::now());
+        }
         self.page = page;
         match page {
             Page::User => operation::focus(Id::new(view::USER)),
@@ -416,7 +529,11 @@ impl App {
             return Task::none();
         };
         self.page = Page::Install;
-        self.progress = Progress::default();
+        // the output open from the start, in colors, so it shows what happens
+        self.progress = Progress {
+            details: true,
+            ..Progress::default()
+        };
         if self.rehearsal {
             Task::run(work::rehearse(steps(&plan)), Message::Work)
         } else {
@@ -427,17 +544,40 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::Next => match self.page {
+                // Enter on the first page takes the recommended way
+                Page::Welcome => return self.update(Message::Mode(Mode::Simple)),
                 Page::Summary | Page::Install => {}
                 Page::Done if self.progress.outcome == Some(Ok(())) => return self.update(Message::Restart),
                 Page::Done => {}
-                page if self.can_go_on() => return self.go(page.next()),
+                _ if self.can_go_on() => {
+                    if let Some(page) = self.next_page() {
+                        return self.go(page);
+                    }
+                }
                 _ => {}
             },
             Message::Back => {
-                if let Some(page) = self.page.back() {
+                if let Some(page) = self.back_page() {
                     return self.go(page);
                 }
             }
+            Message::Mode(mode) => {
+                self.mode = Some(mode);
+                if mode == Mode::Simple {
+                    // what the simple install does not ask is what is recommended
+                    self.language_follows = true;
+                    self.zone_follows = true;
+                    self.set_keyboard(self.keyboard);
+                }
+                return self.go(mode.pages()[0]);
+            }
+            Message::Basics => self.basics_open = true,
+            Message::Version(program, version) => {
+                self.answers
+                    .versions
+                    .insert(program.to_string(), version.to_string());
+            }
+            Message::Frame(now) => self.now = now,
             Message::Move(by) => self.move_in_list(by),
             Message::Focus { back: true } => return operation::focus_previous(),
             Message::Focus { back: false } => return operation::focus_next(),
@@ -503,7 +643,47 @@ impl App {
                     Some(at) => {
                         programs.remove(at);
                     }
-                    None => programs.push(id.to_string()),
+                    None => {
+                        // Discord or Vesktop: the same program, one of them
+                        let other = crate::catalog::other_of_pair(id);
+                        programs.retain(|taken| Some(taken.as_str()) != other);
+                        programs.push(id.to_string());
+                    }
+                }
+            }
+            Message::Profile(id) => self.toggle_profile(id),
+            Message::StoreSearch(typed) => {
+                self.store_search = typed;
+                let query = self.store_search.trim().to_string();
+                // one letter matches half the repositories
+                if query.chars().count() < 2 {
+                    self.found.clear();
+                    return Task::none();
+                }
+                // a rehearsal runs on someone's own machine, whose package lists are theirs
+                let may_fetch = !self.rehearsal;
+                return Task::perform(
+                    async move {
+                        let found = work::search(query.clone(), may_fetch);
+                        (query, found)
+                    },
+                    |(query, found)| Message::Found(query, found),
+                );
+            }
+            Message::Found(query, found) => {
+                if query == self.store_search.trim() {
+                    self.icons
+                        .add_packages(found.iter().map(|package| package.name.as_str()));
+                    self.found = found;
+                }
+            }
+            Message::Package(name) => {
+                let packages = &mut self.answers.packages;
+                match packages.iter().position(|taken| *taken == name) {
+                    Some(at) => {
+                        packages.remove(at);
+                    }
+                    None => packages.push(name),
                 }
             }
             Message::Install => {
@@ -592,7 +772,13 @@ impl App {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        keyboard::listen().filter_map(|event| {
+        // frames only while the sidebar's new step is still coming in
+        let frames = if self.step_in.is_animating(iced::time::Instant::now()) {
+            iced::window::frames().map(Message::Frame)
+        } else {
+            Subscription::none()
+        };
+        let keys = keyboard::listen().filter_map(|event| {
             let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
                 return None;
             };
@@ -607,14 +793,24 @@ impl App {
                 Key::Named(Named::ArrowDown) => Some(Message::Move(1)),
                 _ => None,
             }
-        })
+        });
+        Subscription::batch([keys, frames])
     }
 }
 
 /// Opens the window and stays until it is closed.
 pub fn run(system: System, uuid: String, rehearsal: bool) -> iced::Result {
     iced::application(
-        move || App::new(system.clone(), uuid.clone(), rehearsal),
+        move || {
+            let app = App::new(system.clone(), uuid.clone(), rehearsal);
+            // the first page says whether the internet is there
+            let online = if rehearsal {
+                Task::none()
+            } else {
+                Task::perform(async { work::online() }, Message::Online)
+            };
+            (app, online)
+        },
         App::update,
         view::view,
     )
@@ -631,8 +827,12 @@ mod tests {
     use super::*;
     use crate::plan::tests::{UUID, system};
 
+    // the custom flow with nothing picked, as the window was before simple and custom
     fn app() -> App {
-        App::new(system(), UUID.to_string(), true)
+        let mut app = App::new(system(), UUID.to_string(), true);
+        app.toggle_profile("gaming");
+        let _ = app.update(Message::Mode(Mode::Custom));
+        app
     }
 
     fn typed(app: &mut App, messages: impl IntoIterator<Item = Message>) {
@@ -762,6 +962,108 @@ mod tests {
         assert_eq!(plan.terminal.id, "kitty");
         assert_eq!(plan.browser, None);
         assert_eq!(plan.programs.len(), 1);
+    }
+
+    #[test]
+    fn a_profile_takes_its_programs_and_gives_them_back() {
+        let mut app = app();
+        typed(
+            &mut app,
+            [
+                Message::Games(false),
+                Message::Program("discord"),
+                Message::Program("spotify"),
+                Message::Profile("gaming"),
+            ],
+        );
+        assert!(app.answers.games, "gaming turns Steam on");
+        assert_eq!(app.profiles, ["gaming"]);
+        assert_eq!(
+            app.answers.programs.iter().filter(|id| *id == "discord").count(),
+            1
+        );
+
+        typed(&mut app, [Message::Profile("gaming")]);
+        // what the profile brought goes, what was picked besides it stays
+        assert_eq!(app.answers.programs, ["spotify"]);
+    }
+
+    #[test]
+    fn a_program_two_profiles_share_stays_while_one_is_picked() {
+        let mut app = app();
+        typed(
+            &mut app,
+            [Message::Profile("gaming"), Message::Profile("streaming")],
+        );
+        typed(&mut app, [Message::Profile("gaming")]);
+        let has = |app: &App, id: &str| app.answers.programs.iter().any(|taken| taken == id);
+        assert!(has(&app, "discord") && has(&app, "obs"), "streaming has them too");
+        assert!(!has(&app, "heroic"));
+    }
+
+    #[test]
+    fn discord_and_vesktop_are_one_choice() {
+        let mut app = app();
+        typed(
+            &mut app,
+            [Message::Program("discord"), Message::Program("vesktop")],
+        );
+        assert_eq!(app.answers.programs, ["vesktop"]);
+        // a profile with Discord leaves Vesktop be
+        typed(&mut app, [Message::Profile("gaming")]);
+        assert!(!app.answers.programs.iter().any(|taken| taken == "discord"));
+        typed(&mut app, [Message::Program("discord")]);
+        assert!(!app.answers.programs.iter().any(|taken| taken == "vesktop"));
+    }
+
+    #[test]
+    fn the_simple_install_asks_five_pages_and_starts_with_gaming() {
+        let mut app = App::new(system(), UUID.to_string(), true);
+        assert_eq!(app.page, Page::Welcome);
+        assert_eq!(app.profiles, ["gaming"]);
+        // Enter on the first page is the simple install
+        typed(&mut app, [Message::Next]);
+        assert_eq!(app.mode, Some(Mode::Simple));
+        assert_eq!(app.page, Page::Keyboard);
+        typed(
+            &mut app,
+            [
+                Message::Next,
+                Message::User("luis".into()),
+                Message::Password("secret".into()),
+                Message::PasswordAgain("secret".into()),
+                Message::Next,
+            ],
+        );
+        assert_eq!(app.page, Page::Disk, "no language page in between");
+        typed(&mut app, [Message::Back, Message::Back, Message::Back]);
+        assert_eq!(app.page, Page::Welcome);
+    }
+
+    #[test]
+    fn the_store_takes_packages_by_name_and_drops_old_results() {
+        let mut app = app();
+        let htop = crate::gui::work::Found {
+            name: "htop".into(),
+            repo: "extra".into(),
+            about: "Interactive process viewer".into(),
+        };
+        app.store_search = "htop".into();
+        typed(
+            &mut app,
+            [
+                // a search for "ht" that comes back after "htop" was typed
+                Message::Found("ht".into(), vec![htop.clone(), htop.clone()]),
+                Message::Found("htop".into(), vec![htop.clone()]),
+                Message::Package("htop".into()),
+                Message::Package("btop".into()),
+                Message::Package("htop".into()),
+            ],
+        );
+        assert_eq!(app.found, [htop]);
+        assert_eq!(app.answers.packages, ["btop"]);
+        typed(&mut app, [Message::StoreSearch("h".into())]);
+        assert!(app.found.is_empty(), "one letter searches for nothing");
     }
 
     #[test]

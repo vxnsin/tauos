@@ -42,7 +42,12 @@ pub struct Disk {
 pub struct System {
     pub firmware: Firmware,
     pub disks: Vec<Disk>,
-    pub gpu: Gpu,
+    /// Each kind once, never empty.
+    pub gpus: Vec<Gpu>,
+    pub cpu: Option<String>,
+    pub memory_gib: Option<u64>,
+    /// Plugged-in devices TauOS has something for.
+    pub devices: Vec<tau_hardware::Device>,
 }
 
 impl System {
@@ -127,35 +132,15 @@ impl System {
             })
             .collect();
 
-        // PCI class 0x03 is a display controller
-        let pci = sys.join("bus/pci/devices");
-        let vendors: Vec<u16> = names(pci.clone())
-            .into_iter()
-            .filter(|device| read(pci.join(device).join("class")).starts_with("0x03"))
-            .filter_map(|device| {
-                u16::from_str_radix(read(pci.join(device).join("vendor")).trim_start_matches("0x"), 16).ok()
-            })
-            .collect();
-
+        let machine = tau_hardware::Machine::detect_in(root);
         System {
             firmware,
             disks,
-            gpu: gpu_of(&vendors),
+            gpus: machine.gpus,
+            cpu: machine.cpu,
+            memory_gib: machine.memory_gib,
+            devices: machine.devices,
         }
-    }
-}
-
-/// With two GPUs the one that needs its own driver decides: a laptop with Intel and NVIDIA
-/// needs the NVIDIA packages, the Intel ones come with Mesa anyway.
-fn gpu_of(vendors: &[u16]) -> Gpu {
-    if vendors.contains(&0x10de) {
-        Gpu::Nvidia
-    } else if vendors.contains(&0x1002) {
-        Gpu::Amd
-    } else if vendors.contains(&0x8086) {
-        Gpu::Intel
-    } else {
-        Gpu::Generic
     }
 }
 
@@ -196,6 +181,10 @@ pub enum Problem {
     Browser,
     /// A program the catalog does not have.
     Program(String),
+    /// Something that cannot be the name of a package.
+    Package(String),
+    /// A version the catalog does not have for that program.
+    Version(String),
     /// A bootloader this machine cannot start with.
     Bootloader,
 }
@@ -233,6 +222,8 @@ impl fmt::Display for Problem {
             Problem::Terminal => write!(f, "terminal: alacritty, kitty or ghostty"),
             Problem::Browser => write!(f, "browser: firefox, chromium, vivaldi, librewolf or none"),
             Problem::Program(id) => write!(f, "programs: there is no {id}"),
+            Problem::Package(name) => write!(f, "packages: \"{name}\" is no package name"),
+            Problem::Version(what) => write!(f, "versions: there is no {what}"),
         }
     }
 }
@@ -264,7 +255,7 @@ pub struct Plan {
     /// The xkb layout the desktop types with.
     pub keyboard: String,
     pub timezone: String,
-    pub gpu: Gpu,
+    pub gpus: Vec<Gpu>,
     pub kernel: String,
     pub kernel_params: String,
     pub autologin: bool,
@@ -278,6 +269,10 @@ pub struct Plan {
     pub browser: Option<&'static Program>,
     /// More programs, each once, in the order they were named.
     pub programs: Vec<&'static Program>,
+    /// Packages picked by name, each once.
+    pub packages: Vec<String>,
+    /// The version of each picked program that has several.
+    pub versions: std::collections::BTreeMap<&'static str, &'static catalog::Version>,
 }
 
 impl Plan {
@@ -406,6 +401,41 @@ impl Plan {
             }
         }
 
+        // What pacman accepts as a name. A leading - would be read as an option.
+        let mut packages: Vec<String> = Vec::new();
+        for name in &answers.packages {
+            let ok = !name.is_empty()
+                && !name.starts_with(['-', '.'])
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "@._+-".contains(c));
+            if !ok {
+                problems.push(Problem::Package(name.clone()));
+            } else if !packages.contains(name) {
+                packages.push(name.clone());
+            }
+        }
+
+        let mut versions = std::collections::BTreeMap::new();
+        for (id, wanted) in &answers.versions {
+            let version =
+                catalog::extra(id).and_then(|program| program.versions.iter().find(|v| v.id == *wanted));
+            match (catalog::extra(id), version) {
+                (Some(program), Some(version)) => {
+                    // a version of a program that was not picked changes nothing
+                    if programs.contains(&program) {
+                        versions.insert(program.id, version);
+                    }
+                }
+                _ => problems.push(Problem::Version(format!("{id} {wanted}"))),
+            }
+        }
+        for program in &programs {
+            if let Some(first) = program.versions.first() {
+                versions.entry(program.id).or_insert(first);
+            }
+        }
+
         let (Some(disk), Some(terminal)) = (disk.filter(|_| problems.is_empty()), terminal) else {
             return Err(problems);
         };
@@ -432,7 +462,10 @@ impl Plan {
             keymap: answers.keymap,
             keyboard,
             timezone: answers.timezone,
-            gpu: answers.gpu.unwrap_or(system.gpu),
+            gpus: answers
+                .gpu
+                .map(|gpu| vec![gpu])
+                .unwrap_or_else(|| system.gpus.clone()),
             kernel: answers.kernel,
             kernel_params: answers.kernel_params.trim().to_string(),
             autologin: answers.autologin,
@@ -447,6 +480,8 @@ impl Plan {
             terminal,
             browser,
             programs,
+            packages,
+            versions,
         })
     }
 }
@@ -475,7 +510,10 @@ pub(crate) mod tests {
                     partitions: 1,
                 },
             ],
-            gpu: Gpu::Amd,
+            gpus: vec![Gpu::Amd],
+            cpu: None,
+            memory_gib: None,
+            devices: Vec::new(),
         }
     }
 
@@ -495,7 +533,7 @@ pub(crate) mod tests {
         assert_eq!(plan.boot, "/dev/nvme0n1p1");
         assert_eq!(plan.root, "/dev/nvme0n1p2");
         assert_eq!(plan.root_device, "/dev/nvme0n1p2");
-        assert_eq!(plan.gpu, Gpu::Amd);
+        assert_eq!(plan.gpus, [Gpu::Amd]);
 
         let encrypted = Answers {
             encryption: Some("pass phrase".into()),
@@ -504,7 +542,35 @@ pub(crate) mod tests {
         };
         let plan = Plan::new(encrypted, &system(), UUID).unwrap();
         assert_eq!(plan.root_device, "/dev/mapper/root");
-        assert_eq!(plan.gpu, Gpu::Nvidia);
+        // one named in the answers replaces what was found
+        assert_eq!(plan.gpus, [Gpu::Nvidia]);
+    }
+
+    #[test]
+    fn packages_by_name_must_be_names() {
+        let picked = Answers {
+            packages: vec![
+                "htop".into(),
+                "lib32-gamemode".into(),
+                "htop".into(),
+                "gtk+3".into(),
+            ],
+            ..answers()
+        };
+        let plan = Plan::new(picked, &system(), UUID).unwrap();
+        assert_eq!(plan.packages, ["htop", "lib32-gamemode", "gtk+3"]);
+
+        let bad = Answers {
+            packages: vec!["--overwrite=*".into(), "Firefox".into(), "".into(), "a b".into()],
+            ..answers()
+        };
+        let problems = Plan::new(bad, &system(), UUID).unwrap_err();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(
+            problems
+                .iter()
+                .all(|problem| matches!(problem, Problem::Package(_)))
+        );
     }
 
     #[test]
@@ -655,15 +721,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_gpu_that_needs_a_driver_decides() {
-        assert_eq!(gpu_of(&[0x8086, 0x10de]), Gpu::Nvidia);
-        assert_eq!(gpu_of(&[0x8086, 0x1002]), Gpu::Amd);
-        assert_eq!(gpu_of(&[0x8086]), Gpu::Intel);
-        assert_eq!(gpu_of(&[0x1af4]), Gpu::Generic);
-        assert_eq!(gpu_of(&[]), Gpu::Generic);
-    }
-
-    #[test]
     fn detects_a_machine_from_sys() {
         let root = std::env::temp_dir().join(format!("tauos-install-{}-sys", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -696,8 +753,10 @@ pub(crate) mod tests {
         );
         write("sys/bus/pci/devices/0000:00:02.0/class", "0x030000\n");
         write("sys/bus/pci/devices/0000:00:02.0/vendor", "0x8086\n");
+        write("sys/bus/pci/devices/0000:00:02.0/device", "0x9a49\n");
         write("sys/bus/pci/devices/0000:01:00.0/class", "0x030200\n");
         write("sys/bus/pci/devices/0000:01:00.0/vendor", "0x10de\n");
+        write("sys/bus/pci/devices/0000:01:00.0/device", "0x25a2\n");
         write("sys/bus/pci/devices/0000:00:1f.3/class", "0x040300\n");
         write("sys/bus/pci/devices/0000:00:1f.3/vendor", "0x1002\n");
 
@@ -728,8 +787,8 @@ pub(crate) mod tests {
                 ("/dev/vda", DiskKind::Virtual, 0),
             ]
         );
-        // the AMD device is a sound card, not a GPU
-        assert_eq!(system.gpu, Gpu::Nvidia);
+        // a laptop with both, and the AMD device is a sound card, not a GPU
+        assert_eq!(system.gpus, [Gpu::Intel, Gpu::Nvidia]);
         std::fs::remove_dir_all(&root).unwrap();
 
         let empty = System::detect_in(&root);
