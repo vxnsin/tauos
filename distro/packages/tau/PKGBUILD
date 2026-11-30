@@ -40,10 +40,10 @@ package_tau-apps() {
 }
 
 package_tau-bridges() {
-  pkgdesc="Discord, Steam, Spotify and the GoXLR in the TauOS desktop"
+  pkgdesc="Discord, Steam, Spotify, the GoXLR and the batteries of headsets and mice in the TauOS desktop"
   depends=(tau-desktop)
   cd "tauos-$pkgver"
-  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-discord target/release/tau-bridge-steam target/release/tau-bridge-spotify target/release/tau-bridge-goxlr
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-discord target/release/tau-bridge-steam target/release/tau-bridge-spotify target/release/tau-bridge-goxlr target/release/tau-bridge-battery
 }
 
 package_tau-desktop() {
