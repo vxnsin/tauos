@@ -3504,6 +3504,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tau-bridge-battery"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tau-ipc",
+ "toml",
+]
+
+[[package]]
 name = "tau-bridge-discord"
 version = "0.1.0"
 

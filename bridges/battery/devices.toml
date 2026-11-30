@@ -1,0 +1,13 @@
+# Devices whose battery the kernel does not report: what to send them over hidraw and
+# where the answer holds the level. `level.max` is what the device calls full.
+
+[[device]]
+name = "Arctis Nova Pro Wireless"
+vendor = 0x1038
+# the base station, and the one made for Xbox
+products = [0x12e0, 0x12e5]
+interface = 4
+request = [0x06, 0xb0]
+size = 31
+level = { byte = 6, max = 8 }
+state = { byte = 15, offline = [0x01], charging = [0x02] }
