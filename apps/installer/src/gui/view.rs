@@ -334,7 +334,7 @@ fn found_rows(app: &App) -> Vec<Found> {
             crate::Gpu::Amd | crate::Gpu::Intel => ("Driver comes with Mesa".to_string(), Status::Ok),
         };
         rows.push((
-            "videogame_asset",
+            "developer_board",
             gpu.name().to_string(),
             "Graphics".to_string(),
             Some(status),
