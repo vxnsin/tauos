@@ -125,9 +125,6 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         );
     }
     side = side.push(space().height(Fill));
-    if app.page < Page::Install {
-        side = side.push(hint("Not sure? Keep what is marked Recommended."));
-    }
     if app.rehearsal {
         side = side
             .push(space().height(gap::NORMAL))
@@ -216,15 +213,9 @@ fn footer(app: &App) -> Element<'_, Message> {
         .back_page()
         .map(|_| action("Back").style(style::button::text).on_press(Message::Back));
     let needs = missing(app, app.page).into_iter().next().unwrap_or_default();
-    if app.page == Page::Install {
-        // nothing to press while it runs
+    // nothing to press while it runs, and the first page is answered by its two ways
+    if matches!(app.page, Page::Install | Page::Welcome) {
         return space().height(44).into();
-    }
-    if app.page == Page::Welcome {
-        return row![hint("Nothing on this computer changes until the last step.")]
-            .height(44)
-            .align_y(Alignment::Center)
-            .into();
     }
     let forward = match app.page {
         Page::Summary => action(if app.rehearsal {
