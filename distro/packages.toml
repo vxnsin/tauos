@@ -24,8 +24,10 @@ bins = ["tau-settings", "tau-files", "tau-term", "tau-media", "tau-wallpapers", 
 depends = ["tau-desktop"]
 
 [package.tau-bridges]
-description = "Discord, Steam, Spotify and the GoXLR in the TauOS desktop"
-bins = ["tau-bridge-discord", "tau-bridge-steam", "tau-bridge-spotify", "tau-bridge-goxlr"]
+description = "Discord, Steam, Spotify, the GoXLR and the batteries of headsets and mice in the TauOS desktop"
+bins = [
+    "tau-bridge-discord", "tau-bridge-steam", "tau-bridge-spotify", "tau-bridge-goxlr", "tau-bridge-battery",
+]
 depends = ["tau-desktop"]
 
 [package.tauos-install]

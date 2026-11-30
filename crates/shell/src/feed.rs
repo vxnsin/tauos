@@ -119,6 +119,8 @@ pub fn battery_in(root: &std::path::Path) -> Option<(f32, bool)> {
     let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
     supplies.flatten().map(|supply| supply.path()).find_map(|dir| {
         (read(dir.join("type")).trim() == "Battery").then_some(())?;
+        // a headset or a mouse is the battery bridge's, not the computer's
+        (read(dir.join("scope")).trim() != "Device").then_some(())?;
         let level: f32 = read(dir.join("capacity")).trim().parse().ok()?;
         let state = read(dir.join("status"));
         Some((level / 100.0, matches!(state.trim(), "Charging" | "Full")))
@@ -265,6 +267,9 @@ mod tests {
         assert_eq!(network_in(&root), Network::Cable);
 
         write("sys/class/power_supply/AC/type", "Mains\n");
+        write("sys/class/power_supply/hidpp_battery_0/type", "Battery\n");
+        write("sys/class/power_supply/hidpp_battery_0/scope", "Device\n");
+        write("sys/class/power_supply/hidpp_battery_0/capacity", "90\n");
         write("sys/class/power_supply/BAT0/type", "Battery\n");
         write("sys/class/power_supply/BAT0/capacity", "42\n");
         write("sys/class/power_supply/BAT0/status", "Discharging\n");
