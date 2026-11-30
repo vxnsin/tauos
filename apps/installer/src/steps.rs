@@ -350,12 +350,21 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         ],
     });
 
-    // gamemode's group may change the CPU's governor without asking for a password
-    let groups = if plan.games { "wheel,gamemode" } else { "wheel" };
+    let docker = plan.programs.iter().any(|program| program.id == "docker");
+    // gamemode's group may change the CPU's governor without asking for a password, and
+    // docker's may use containers without sudo
+    let mut groups = vec!["wheel"];
+    if plan.games {
+        groups.push("gamemode");
+    }
+    if docker {
+        groups.push("docker");
+    }
+    let groups = groups.join(",");
     steps.push(Step {
         title: "Creating the user",
         actions: vec![
-            chroot(["useradd", "-m", "-G", groups, "-s", "/usr/bin/fish", &plan.user]),
+            chroot(["useradd", "-m", "-G", &groups, "-s", "/usr/bin/fish", &plan.user]),
             Action::Run(Command {
                 program: "arch-chroot".to_string(),
                 args: vec![TARGET.to_string(), "chpasswd".to_string()],
@@ -514,6 +523,9 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
     ];
     if btrfs {
         services.extend(["snapper-timeline.timer", "snapper-cleanup.timer"]);
+    }
+    if docker {
+        services.push("docker.service");
     }
     let mut enable = vec![TARGET.to_string()];
     enable.extend(services.iter().map(|s| s.to_string()));

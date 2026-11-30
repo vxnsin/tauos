@@ -175,6 +175,8 @@ pub enum Problem {
     Program(String),
     /// Something that cannot be the name of a package.
     Package(String),
+    /// A version the catalog does not have for that program.
+    Version(String),
     /// A bootloader this machine cannot start with.
     Bootloader,
 }
@@ -213,6 +215,7 @@ impl fmt::Display for Problem {
             Problem::Browser => write!(f, "browser: firefox, chromium, vivaldi, librewolf or none"),
             Problem::Program(id) => write!(f, "programs: there is no {id}"),
             Problem::Package(name) => write!(f, "packages: \"{name}\" is no package name"),
+            Problem::Version(what) => write!(f, "versions: there is no {what}"),
         }
     }
 }
@@ -260,6 +263,8 @@ pub struct Plan {
     pub programs: Vec<&'static Program>,
     /// Packages picked by name, each once.
     pub packages: Vec<String>,
+    /// The version of each picked program that has several.
+    pub versions: std::collections::BTreeMap<&'static str, &'static catalog::Version>,
 }
 
 impl Plan {
@@ -403,6 +408,26 @@ impl Plan {
             }
         }
 
+        let mut versions = std::collections::BTreeMap::new();
+        for (id, wanted) in &answers.versions {
+            let version =
+                catalog::extra(id).and_then(|program| program.versions.iter().find(|v| v.id == *wanted));
+            match (catalog::extra(id), version) {
+                (Some(program), Some(version)) => {
+                    // a version of a program that was not picked changes nothing
+                    if programs.contains(&program) {
+                        versions.insert(program.id, version);
+                    }
+                }
+                _ => problems.push(Problem::Version(format!("{id} {wanted}"))),
+            }
+        }
+        for program in &programs {
+            if let Some(first) = program.versions.first() {
+                versions.entry(program.id).or_insert(first);
+            }
+        }
+
         let (Some(disk), Some(terminal)) = (disk.filter(|_| problems.is_empty()), terminal) else {
             return Err(problems);
         };
@@ -448,6 +473,7 @@ impl Plan {
             browser,
             programs,
             packages,
+            versions,
         })
     }
 }

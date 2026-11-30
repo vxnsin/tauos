@@ -43,6 +43,9 @@ pub struct Answers {
     pub programs: Vec<String>,
     /// Packages from the repositories by their own names, found in the installer's search.
     pub packages: Vec<String>,
+    /// The version of a program that has several, like `java = "21"`. Without one the
+    /// catalog's first.
+    pub versions: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +95,7 @@ impl Default for Answers {
             browser: "firefox".to_string(),
             programs: Vec::new(),
             packages: Vec::new(),
+            versions: std::collections::BTreeMap::new(),
         }
     }
 }

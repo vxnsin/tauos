@@ -11,6 +11,25 @@ pub struct Program {
     pub packages: &'static [&'static str],
     /// The one to take without a reason for another.
     pub recommended: bool,
+    /// Versions to pick from, the first one taken when none is named. Its packages then
+    /// stand in for `packages`.
+    pub versions: &'static [Version],
+}
+
+/// One version of a program, like Java 21.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub packages: &'static [&'static str],
+}
+
+const fn version(id: &'static str, name: &'static str, packages: &'static [&'static str]) -> Version {
+    Version { id, name, packages }
+}
+
+const fn with_versions(program: Program, versions: &'static [Version]) -> Program {
+    Program { versions, ..program }
 }
 
 const fn program(
@@ -25,6 +44,7 @@ const fn program(
         about,
         packages,
         recommended: false,
+        versions: &[],
     }
 }
 
@@ -298,10 +318,15 @@ pub const GROUPS: &[Group] = &[
         ],
     },
     Group {
-        name: "Coding",
+        name: "Editors and IDEs",
         programs: &[
             program("zed", "Zed", "A fast editor, written in Rust.", &["zed"]),
-            program("code", "Code", "The open build of VS Code.", &["code"]),
+            program(
+                "code",
+                "Code",
+                "VS Code as Microsoft publishes its source, with the Open VSX extensions.",
+                &["code"],
+            ),
             program(
                 "intellij",
                 "IntelliJ IDEA",
@@ -314,7 +339,38 @@ pub const GROUPS: &[Group] = &[
                 "JetBrains' IDE for Python.",
                 &["pycharm-community-edition"],
             ),
+            program(
+                "kate",
+                "Kate",
+                "KDE's editor: tabs, a terminal, language servers.",
+                &["kate"],
+            ),
+            program(
+                "helix",
+                "Helix",
+                "A modal editor in the terminal that knows languages.",
+                &["helix"],
+            ),
             program("neovim", "Neovim", "The editor in the terminal.", &["neovim"]),
+            program(
+                "emacs",
+                "Emacs",
+                "The editor that is also everything else.",
+                &["emacs"],
+            ),
+            program("lapce", "Lapce", "A light editor written in Rust.", &["lapce"]),
+            program("godot", "Godot", "Makes games, 2D and 3D.", &["godot"]),
+            program(
+                "dbeaver",
+                "DBeaver",
+                "Opens every kind of database.",
+                &["dbeaver"],
+            ),
+        ],
+    },
+    Group {
+        name: "Languages and tools",
+        programs: &[
             program(
                 "git",
                 "Git",
@@ -327,13 +383,75 @@ pub const GROUPS: &[Group] = &[
                 "rustup, which installs Rust and cargo.",
                 &["rustup"],
             ),
-            program(
-                "node",
-                "Node.js",
-                "JavaScript outside the browser, with npm.",
-                &["nodejs", "npm"],
+            with_versions(
+                program(
+                    "java",
+                    "Java",
+                    "OpenJDK, with Gradle and Maven.",
+                    &["jdk25-openjdk"],
+                ),
+                &[
+                    version("25", "25 LTS", &["jdk25-openjdk", "gradle", "maven"]),
+                    version("27", "27", &["jdk-openjdk", "gradle", "maven"]),
+                    version("21", "21 LTS", &["jdk21-openjdk", "gradle", "maven"]),
+                    version("17", "17 LTS", &["jdk17-openjdk", "gradle", "maven"]),
+                    version("11", "11 LTS", &["jdk11-openjdk", "maven"]),
+                    version("8", "8", &["jdk8-openjdk", "maven"]),
+                ],
             ),
-            program("java", "Java", "The current OpenJDK.", &["jdk-openjdk"]),
+            with_versions(
+                program(
+                    "node",
+                    "Node.js",
+                    "JavaScript outside the browser, with npm.",
+                    &["nodejs-lts-krypton", "npm"],
+                ),
+                &[
+                    version("24", "24 LTS", &["nodejs-lts-krypton", "npm"]),
+                    version("26", "26", &["nodejs", "npm"]),
+                    version("22", "22 LTS", &["nodejs-lts-jod", "npm"]),
+                ],
+            ),
+            program(
+                "python",
+                "Python",
+                "pip and uv for packages and projects.",
+                &["python", "python-pip", "uv"],
+            ),
+            program("go", "Go", "Go and its tools.", &["go"]),
+            with_versions(
+                program("dotnet", ".NET", "C# and the dotnet command.", &["dotnet-sdk"]),
+                &[
+                    version("10", "10", &["dotnet-sdk"]),
+                    version("8", "8 LTS", &["dotnet-sdk-8.0"]),
+                ],
+            ),
+            program("php", "PHP", "PHP on the command line.", &["php"]),
+            program(
+                "cpp",
+                "C and C++",
+                "GCC, Clang, CMake and the debugger.",
+                &["gcc", "clang", "cmake", "gdb"],
+            ),
+            program("bun", "Bun", "A fast JavaScript runtime and bundler.", &["bun"]),
+            program(
+                "deno",
+                "Deno",
+                "JavaScript and TypeScript, safe by default.",
+                &["deno"],
+            ),
+            program(
+                "docker",
+                "Docker",
+                "Containers. Starts with the system; you may use it without sudo.",
+                &["docker", "docker-compose"],
+            ),
+            program(
+                "lazygit",
+                "Lazygit",
+                "Git in the terminal, with a picture of it.",
+                &["lazygit"],
+            ),
         ],
     },
 ];
@@ -367,8 +485,8 @@ pub const PROFILES: &[Profile] = &[
     Profile {
         id: "coding",
         name: "Coding",
-        about: "Zed and Code, Git, Rust, Node.js and Java.",
-        programs: &["zed", "code", "git", "rust", "node", "java"],
+        about: "Zed and Code, Git, Rust, Node.js, Java and Python.",
+        programs: &["zed", "code", "git", "rust", "node", "java", "python"],
         games: false,
     },
     Profile {
@@ -417,6 +535,27 @@ pub fn in_catalog(package: &str) -> bool {
         .iter()
         .flat_map(|group| group.programs)
         .any(|program| program.packages.contains(&package))
+}
+
+/// Programs of which only one can be picked: Vesktop is Discord, modded.
+const PAIRS: &[(&str, &str)] = &[("discord", "vesktop")];
+
+/// A program of the catalog that is a modded build of another one.
+pub const MODDED: &[&str] = &["vesktop"];
+
+pub const MODDED_NOTE: &str = "Vesktop is a modded Discord. That breaks Discord's terms, so a ban is possible, though it rarely happens.";
+
+/// The other half of the pair this program is in, if it is in one.
+pub fn other_of_pair(id: &str) -> Option<&'static str> {
+    PAIRS.iter().find_map(|&(one, two)| {
+        if one == id {
+            Some(two)
+        } else if two == id {
+            Some(one)
+        } else {
+            None
+        }
+    })
 }
 
 pub fn profile(id: &str) -> Option<&'static Profile> {
@@ -473,6 +612,25 @@ mod tests {
             }
         }
         assert!(browser(NO_BROWSER).is_none());
+        for program in &all {
+            for version in program.versions {
+                assert!(!version.packages.is_empty(), "{} {}", program.id, version.id);
+                assert_eq!(
+                    program
+                        .versions
+                        .iter()
+                        .filter(|other| other.id == version.id)
+                        .count(),
+                    1,
+                    "{} {}",
+                    program.id,
+                    version.id
+                );
+            }
+        }
+        assert_eq!(other_of_pair("vesktop"), Some("discord"));
+        assert_eq!(other_of_pair("discord"), Some("vesktop"));
+        assert_eq!(other_of_pair("zed"), None);
         let names: Vec<&str> = matching("VIDEO").iter().map(|program| program.id).collect();
         assert!(names.contains(&"kdenlive") && names.contains(&"mpv"), "{names:?}");
         assert!(matching("   ").is_empty());

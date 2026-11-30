@@ -32,8 +32,10 @@ depends = ["tau-desktop"]
 [package.tauos-install]
 description = "The TauOS installer"
 bins = ["tauos-install"]
+# the icons its store shows for the packages TauOS builds itself
+share = ["installer-icons"]
 depends = [
     "arch-install-scripts", "gptfdisk", "dosfstools", "btrfs-progs", "e2fsprogs", "cryptsetup", "parted",
     "efibootmgr", "sudo", "libxkbcommon", "wayland", "mesa", "ttf-rubik", "ttf-tau-symbols",
-    "ttf-jetbrains-mono",
+    "ttf-jetbrains-mono", "archlinux-appstream-data",
 ]

@@ -1,4 +1,4 @@
-use crate::{Bootloader, Filesystem, Plan};
+use crate::{Bootloader, Filesystem, Gpu, Plan};
 
 const BASE: &[&str] = &[
     "base",
@@ -74,12 +74,19 @@ pub fn packages(plan: &Plan) -> Vec<String> {
     if plan.games {
         list.extend(GAMES);
     }
+    // glint draws moving wallpapers on AMD cards; on NVIDIA it does not run yet
+    if plan.gpus.contains(&Gpu::Amd) && !plan.gpus.contains(&Gpu::Nvidia) {
+        list.push("glint");
+    }
     list.extend(plan.terminal.packages);
     if let Some(browser) = plan.browser {
         list.extend(browser.packages);
     }
     for program in &plan.programs {
-        list.extend(program.packages);
+        match plan.versions.get(program.id) {
+            Some(version) => list.extend(version.packages),
+            None => list.extend(program.packages),
+        }
     }
     list.extend(plan.packages.iter().map(String::as_str));
 
@@ -93,8 +100,8 @@ pub fn packages(plan: &Plan) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Answers;
     use crate::plan::tests::{UUID, answers, system};
-    use crate::{Answers, Gpu};
 
     fn for_gpu(gpu: Gpu, games: bool) -> Vec<String> {
         let answers = Answers {
@@ -145,5 +152,47 @@ mod tests {
                 .iter()
                 .any(|package| package.starts_with("lib32-"))
         );
+    }
+
+    #[test]
+    fn versions_glint_and_their_packages() {
+        let has = |list: &[String], name: &str| list.iter().any(|package| package == name);
+        let coding = |versions: &[(&str, &str)]| {
+            packages(
+                &Plan::new(
+                    Answers {
+                        programs: vec!["java".into(), "node".into()],
+                        versions: versions
+                            .iter()
+                            .map(|(a, b)| (a.to_string(), b.to_string()))
+                            .collect(),
+                        ..answers()
+                    },
+                    &system(),
+                    UUID,
+                )
+                .unwrap(),
+            )
+        };
+        // without a version the first one, the long-term one
+        let first = coding(&[]);
+        assert!(has(&first, "jdk25-openjdk") && has(&first, "nodejs-lts-krypton"));
+        let picked = coding(&[("java", "17"), ("node", "26")]);
+        assert!(has(&picked, "jdk17-openjdk") && has(&picked, "nodejs"));
+        assert!(!has(&picked, "jdk25-openjdk") && !has(&picked, "nodejs-lts-krypton"));
+        let wrong = Plan::new(
+            Answers {
+                programs: vec!["java".into()],
+                versions: [("java".to_string(), "99".to_string())].into(),
+                ..answers()
+            },
+            &system(),
+            UUID,
+        );
+        assert!(wrong.is_err());
+
+        // an AMD card gets moving wallpapers, NVIDIA does not yet
+        assert!(has(&for_gpu(Gpu::Amd, true), "glint"));
+        assert!(!has(&for_gpu(Gpu::Nvidia, true), "glint"));
     }
 }

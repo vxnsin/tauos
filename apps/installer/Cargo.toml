@@ -9,6 +9,7 @@ clap.workspace = true
 serde.workspace = true
 toml.workspace = true
 iced.workspace = true
+image.workspace = true
 tau-config = { path = "../../crates/config" }
 tau-hardware = { path = "../../crates/hardware" }
 tau-hypr = { path = "../../crates/hypr" }

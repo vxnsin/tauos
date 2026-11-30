@@ -3681,6 +3681,7 @@ dependencies = [
  "clap",
  "iced",
  "iced_test",
+ "image",
  "serde",
  "tau-config",
  "tau-hardware",

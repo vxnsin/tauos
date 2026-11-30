@@ -40,10 +40,15 @@ fn main() {
         shoot(app, &fonts, &to, name);
     };
 
+    step(&mut app, "0-welcome", vec![]);
     step(
         &mut app,
         "1-keyboard",
-        vec![Message::Keyboard(2), Message::Try("zy äöü ß".into())],
+        vec![
+            Message::Mode(tauos_install::gui::Mode::Custom),
+            Message::Keyboard(2),
+            Message::Try("zy äöü ß".into()),
+        ],
     );
     step(
         &mut app,
@@ -105,7 +110,7 @@ fn main() {
     step(
         &mut app,
         "6b-profile",
-        vec![Message::Profile("gaming"), Message::Program("obs")],
+        vec![Message::Profile("streaming"), Message::Program("vesktop")],
     );
     // what pacman -Ss would find; the example asks no repository
     let found = |name: &str, repo: &str, about: &str| work::Found {
@@ -140,6 +145,16 @@ fn main() {
         vec![
             Message::Package("htop".into()),
             Message::StoreSearch(String::new()),
+        ],
+    );
+    step(
+        &mut app,
+        "6e-versions",
+        vec![
+            Message::StoreSearch(String::new()),
+            Message::Program("java"),
+            Message::Version("java", "21"),
+            Message::Program("node"),
         ],
     );
     step(&mut app, "7-summary", vec![Message::Next]);
