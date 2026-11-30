@@ -105,10 +105,15 @@ fn hid_id(uevent: &str) -> Option<(u16, u16)> {
 pub fn hid_ids_in(path: &Path) -> Option<(u16, u16)> {
     path.ancestors().find_map(|dir| {
         let name = dir.file_name()?.to_str()?;
-        let (ids, _instance) = name.split_once('.')?;
+        let (ids, instance) = name.split_once('.')?;
         let mut parts = ids.split(':');
-        let (_bus, vendor, product) = (parts.next()?, parts.next()?, parts.next()?);
-        if parts.next().is_some() {
+        let (bus, vendor, product) = (parts.next()?, parts.next()?, parts.next()?);
+        // four hex digits each: a PCI address like 0000:00:14.0 has the same shape otherwise
+        if parts.next().is_some()
+            || [bus, vendor, product, instance]
+                .iter()
+                .any(|part| part.len() != 4)
+        {
             return None;
         }
         Some((
