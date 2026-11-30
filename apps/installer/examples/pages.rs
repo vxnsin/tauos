@@ -102,6 +102,46 @@ fn main() {
             Message::Program("spotify"),
         ],
     );
+    step(
+        &mut app,
+        "6b-profile",
+        vec![Message::Profile("gaming"), Message::Program("obs")],
+    );
+    // what pacman -Ss would find; the example asks no repository
+    let found = |name: &str, repo: &str, about: &str| work::Found {
+        name: name.into(),
+        repo: repo.into(),
+        about: about.into(),
+    };
+    step(
+        &mut app,
+        "6c-store",
+        vec![
+            Message::StoreSearch("blender".into()),
+            Message::Found(
+                "blender".into(),
+                vec![
+                    found(
+                        "blender",
+                        "extra",
+                        "A fully integrated 3D graphics creation suite",
+                    ),
+                    found("blender-plugin-bool", "extra", "Booleans for Blender, fast"),
+                    found("python-bpy", "extra", "Blender as a Python module"),
+                    found("blender-4.2", "extra", "The 4.2 LTS release of Blender"),
+                ],
+            ),
+            Message::Package("python-bpy".into()),
+        ],
+    );
+    step(
+        &mut app,
+        "6d-own-picks",
+        vec![
+            Message::Package("htop".into()),
+            Message::StoreSearch(String::new()),
+        ],
+    );
     step(&mut app, "7-summary", vec![Message::Next]);
     assert_eq!(app.page, Page::Summary);
 
