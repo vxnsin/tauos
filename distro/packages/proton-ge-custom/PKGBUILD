@@ -1,0 +1,23 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=proton-ge-custom
+_tag=GE-Proton11-15
+pkgver=11.15
+pkgrel=1
+pkgdesc="Proton with fixes and media codecs Valve's lacks, for Steam's compatibility tools"
+arch=(x86_64)
+url="https://github.com/GloriousEggroll/proton-ge-custom"
+license=(BSD-3-Clause LGPL-2.1-or-later MIT MPL-2.0 Zlib LicenseRef-custom)
+depends=(python vulkan-icd-loader lib32-vulkan-icd-loader)
+optdepends=('winetricks: what protonfixes installs into a game' 'steam: the launcher it is made for')
+# Wine's own binaries must stay as they are
+options=(!strip !debug)
+source=("$url/releases/download/$_tag/$_tag-x86_64.tar.gz")
+sha256sums=(d02ff775a640943edbdea1d9b65b0f112e9e590eb317909ab7f0388a166cdeb2)
+
+package() {
+  # Steam looks here for tools every user can pick, per game
+  local tools="$pkgdir/usr/share/steam/compatibilitytools.d"
+  install -d "$tools"
+  # the folder in the tarball is named after the tag, with or without the architecture
+  cp -a "$srcdir"/GE-Proton*/ "$tools/proton-ge-custom"
+}

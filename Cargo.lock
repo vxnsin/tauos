@@ -3545,6 +3545,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "tau-config",
+ "tau-hardware",
  "tau-ipc",
  "tau-theme",
 ]
@@ -3584,6 +3585,13 @@ dependencies = [
  "serde_json",
  "tau-theme",
  "tau-ui",
+]
+
+[[package]]
+name = "tau-hardware"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -3682,8 +3690,10 @@ dependencies = [
  "clap",
  "iced",
  "iced_test",
+ "image",
  "serde",
  "tau-config",
+ "tau-hardware",
  "tau-hypr",
  "tau-theme",
  "tau-ui",

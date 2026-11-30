@@ -33,6 +33,12 @@ enum Command {
     },
     /// Show game mode, or switch it on or off by hand
     GameMode { state: Option<String> },
+    /// Show the graphics hardware and the drivers it still needs
+    Hardware {
+        /// Install the missing drivers (needs root)
+        #[arg(long)]
+        install: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -110,6 +116,7 @@ fn main() {
             CanvasAction::Tidy => tau_ipc::CanvasCall::Tidy,
         }),
         Command::GameMode { state } => commands::game_mode(state.as_deref(), &mut out),
+        Command::Hardware { install } => commands::hardware(install, &mut out),
         Command::Shell { action } => {
             let (verb, part) = match &action {
                 ShellAction::Toggle { part } => ("toggle", Some(part.as_str())),

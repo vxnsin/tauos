@@ -174,9 +174,88 @@ pub fn rehearse(steps: Vec<Step>) -> impl Stream<Item = Event> {
     from
 }
 
+/// A package the repositories have, as a search shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    pub repo: String,
+    pub about: String,
+}
+
+/// The most results a search shows; who types more letters finds the rest.
+const MOST_FOUND: usize = 40;
+
+/// What `pacman -Ss` prints: `repo/name version [groups]` and the description indented
+/// on the next line.
+pub fn parse_search(text: &str) -> Vec<Found> {
+    let mut found: Vec<Found> = Vec::new();
+    for line in text.lines() {
+        if let Some(about) = line.strip_prefix("    ") {
+            if let Some(last) = found.last_mut() {
+                last.about = about.trim().to_string();
+            }
+        } else if let Some((repo, rest)) = line.split_once('/') {
+            let name = rest.split_whitespace().next().unwrap_or_default();
+            if !name.is_empty() {
+                found.push(Found {
+                    name: name.to_string(),
+                    repo: repo.to_string(),
+                    about: String::new(),
+                });
+            }
+        }
+    }
+    found.truncate(MOST_FOUND);
+    found
+}
+
+/// Searches the repositories. The live system starts without their package lists, so
+/// the first search fetches them, if it `may_fetch`.
+pub fn search(query: String, may_fetch: bool) -> Vec<Found> {
+    let run = || {
+        Command::new("pacman")
+            .args(["-Ss", "--color", "never", "--", &query])
+            .output()
+            .map(|output| parse_search(&String::from_utf8_lossy(&output.stdout)))
+            .unwrap_or_default()
+    };
+    let found = run();
+    if !found.is_empty() || !may_fetch || std::path::Path::new("/var/lib/pacman/sync/core.db").exists() {
+        return found;
+    }
+    let fetched = as_root("pacman")
+        .args(["-Sy", "--noconfirm"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if fetched { run() } else { found }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_results_are_read_from_pacman() {
+        let printed = "extra/htop 3.4.1-1\n    Interactive process viewer\n\
+                       multilib/lib32-gamemode 1.8.2-1 [installed]\n    Optimise Linux system performance on demand\n\
+                       tauos/heroic-games-launcher 2.22.4-1\n    Games from Epic, GOG and Amazon\n";
+        let found = parse_search(printed);
+        assert_eq!(found.len(), 3);
+        assert_eq!(
+            found[1],
+            Found {
+                name: "lib32-gamemode".into(),
+                repo: "multilib".into(),
+                about: "Optimise Linux system performance on demand".into(),
+            }
+        );
+        assert_eq!(found[2].repo, "tauos");
+        assert!(parse_search("error: no targets specified\n").is_empty());
+        let many: String = (0..100).map(|n| format!("extra/p{n} 1-1\n    x\n")).collect();
+        assert_eq!(parse_search(&many).len(), MOST_FOUND);
+    }
 
     #[test]
     fn a_step_line_is_told_from_command_output() {

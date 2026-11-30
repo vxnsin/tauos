@@ -53,11 +53,14 @@ package_tau-desktop() {
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
   install -d "$pkgdir/usr/share/tau"
   cp -r themes templates hypr skel "$pkgdir/usr/share/tau/"
+  install -Dm0644 -t "$pkgdir/usr/lib/systemd/system/" distro/units/tau-hardware.service
 }
 
 package_tauos-install() {
   pkgdesc="The TauOS installer"
-  depends=(arch-install-scripts gptfdisk dosfstools btrfs-progs e2fsprogs cryptsetup parted efibootmgr sudo libxkbcommon wayland mesa ttf-rubik ttf-tau-symbols ttf-jetbrains-mono)
+  depends=(arch-install-scripts gptfdisk dosfstools btrfs-progs e2fsprogs cryptsetup parted efibootmgr sudo libxkbcommon wayland mesa ttf-rubik ttf-tau-symbols ttf-jetbrains-mono archlinux-appstream-data)
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tauos-install
+  install -d "$pkgdir/usr/share/tau"
+  cp -r installer-icons "$pkgdir/usr/share/tau/"
 }
