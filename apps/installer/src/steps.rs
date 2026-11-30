@@ -135,6 +135,18 @@ fn chroot<const N: usize>(args: [&str; N]) -> Action {
     })
 }
 
+/// A picture written to `path` in the new system. Its bytes go in as base64 through the
+/// command's input.
+fn picture(path: &str, bytes: &[u8]) -> Action {
+    let target = format!("{TARGET}{path}");
+    let folder = target.rsplit_once('/').map_or("/", |(folder, _)| folder);
+    run_with_stdin(
+        "sh",
+        ["-c", &format!("mkdir -p {folder} && base64 -d > {target}")],
+        boot::base64(bytes),
+    )
+}
+
 fn write(path: &str, content: impl Into<String>) -> Action {
     Action::Write {
         path: format!("{TARGET}{path}"),
@@ -386,10 +398,13 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
     let kernel_line = cmdline(plan);
     let bootloader = match plan.bootloader {
         Bootloader::Limine => {
-            let mut actions = vec![write(
-                "/boot/limine.conf",
-                boot::limine_conf(&plan.tones, &plan.kernel, &kernel_line),
-            )];
+            let mut actions = vec![
+                write(
+                    "/boot/limine.conf",
+                    boot::limine_conf(&plan.tones, &plan.kernel, &kernel_line),
+                ),
+                picture(boot::LIMINE_WALLPAPER, &boot::limine_wallpaper(&plan.tones)),
+            ];
             match plan.firmware {
                 Firmware::Uefi => {
                     let efi = format!("{TARGET}/usr/share/limine/BOOTX64.EFI");
@@ -460,13 +475,8 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
                 &format!("{theme}/theme.txt"),
                 boot::grub_theme(&plan.tones),
             ));
-            // the pill behind the picked entry: pictures, which go in through a command
-            for (name, picture) in boot::grub_pill(&plan.tones) {
-                actions.push(run_with_stdin(
-                    "sh",
-                    ["-c", &format!("base64 -d > {TARGET}{theme}/{name}")],
-                    boot::base64(&picture),
-                ));
+            for (name, bytes) in boot::grub_pictures(&plan.tones) {
+                actions.push(picture(&format!("{theme}/{name}"), &bytes));
             }
             for (file, name, size, from) in boot::GRUB_FONTS {
                 actions.push(chroot([
@@ -642,6 +652,12 @@ mod tests {
         assert!(lines.contains(&"write /mnt/etc/sudoers.d/wheel 440".to_string()));
         assert!(lines.contains(&"efibootmgr --create --disk /dev/nvme0n1 --part 1 --label TauOS --loader '\\EFI\\limine\\BOOTX64.EFI' --unicode".to_string()));
         assert!(
+            at("write /mnt/boot/limine.conf")
+                < at(
+                    "sh -c 'mkdir -p /mnt/boot/limine && base64 -d > /mnt/boot/limine/wallpaper.png' <<< ***"
+                )
+        );
+        assert!(
             lines.contains(
                 &"arch-chroot /mnt snapper --no-dbus -c root create -d 'fresh install'".to_string()
             )
@@ -708,7 +724,8 @@ mod tests {
             .iter()
             .flat_map(|step| &step.actions)
             .filter_map(|action| match action {
-                Action::Run(command) => command.stdin.clone(),
+                // pictures go in the same way, and are no secret
+                Action::Run(command) if command.program != "sh" => command.stdin.clone(),
                 _ => None,
             })
             .collect();
@@ -835,11 +852,12 @@ mod tests {
         };
         assert!(grub.contains(&"arch-chroot /mnt grub-install --target=x86_64-efi --efi-directory=/boot --boot-directory=/boot --bootloader-id=TauOS".to_string()));
         assert!(grub.iter().any(|line| line.ends_with("--removable")));
-        // the theme's folder is made by its first file, before the pictures go into it
-        assert!(
-            at("write /mnt/boot/grub/themes/tauos/theme.txt")
-                < at("sh -c 'base64 -d > /mnt/boot/grub/themes/tauos/select_w.png'")
-        );
+        for name in ["select_w", "select_c", "select_e", "background", "mark"] {
+            let line = format!(
+                "sh -c 'mkdir -p /mnt/boot/grub/themes/tauos && base64 -d > /mnt/boot/grub/themes/tauos/{name}.png' <<< ***"
+            );
+            assert!(grub.contains(&line), "{line}");
+        }
         assert!(grub.contains(&"arch-chroot /mnt grub-mkfont -s 34 -n 'TauOS Title' -o /boot/grub/themes/tauos/title.pf2 /usr/share/fonts/TTF/Rubik-Regular.ttf".to_string()));
         assert!(at("write /mnt/boot/grub/grub.cfg") > at("arch-chroot /mnt grub-mkfont"));
         assert!(!grub.iter().any(|line| line.contains("limine")));
