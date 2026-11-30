@@ -32,6 +32,41 @@ pub struct Machine {
     /// Each kind once, never empty: `Generic` when there is nothing else.
     pub gpus: Vec<Gpu>,
     pub handheld: Option<Handheld>,
+    /// The processor as it names itself, like `AMD Ryzen 7 7800X3D 8-Core Processor`.
+    pub cpu: Option<String>,
+    pub memory_gib: Option<u64>,
+    /// Plugged-in devices TauOS has something for, each once.
+    pub devices: Vec<Device>,
+}
+
+/// A device TauOS knows by its USB id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Device {
+    GoXlr,
+    GoXlrMini,
+    ArctisNovaProWireless,
+}
+
+const DEVICES: &[(u16, u16, Device)] = &[
+    (0x1220, 0x8fe0, Device::GoXlr),
+    (0x1220, 0x8fe4, Device::GoXlrMini),
+    (0x1038, 0x12e0, Device::ArctisNovaProWireless),
+    (0x1038, 0x12e5, Device::ArctisNovaProWireless),
+];
+
+impl Device {
+    pub fn name(self) -> &'static str {
+        match self {
+            Device::GoXlr => "GoXLR",
+            Device::GoXlrMini => "GoXLR Mini",
+            Device::ArctisNovaProWireless => "Arctis Nova Pro Wireless",
+        }
+    }
+
+    pub fn is_goxlr(self) -> bool {
+        matches!(self, Device::GoXlr | Device::GoXlrMini)
+    }
 }
 
 const AMD: u16 = 0x1002;
@@ -82,9 +117,42 @@ impl Machine {
             _ => None,
         };
 
+        let cpu = read(root.join("proc/cpuinfo"))
+            .lines()
+            .find_map(|line| line.strip_prefix("model name"))
+            .and_then(|rest| rest.split_once(':'))
+            .map(|(_, name)| name.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|name| !name.is_empty());
+        let memory_gib = read(root.join("proc/meminfo"))
+            .lines()
+            .find_map(|line| line.strip_prefix("MemTotal:"))
+            .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+            // a little under the size on the box, as the firmware keeps some
+            .map(|kib| (kib + 512 * 1024) / (1024 * 1024));
+
+        let usb = sys.join("bus/usb/devices");
+        let mut devices: Vec<Device> = std::fs::read_dir(&usb)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let vendor = hex(read(entry.path().join("idVendor")))?;
+                let product = hex(read(entry.path().join("idProduct")))?;
+                DEVICES
+                    .iter()
+                    .find(|(v, p, _)| *v == vendor && *p == product)
+                    .map(|(_, _, device)| *device)
+            })
+            .collect();
+        devices.sort_by_key(|device| device.name());
+        devices.dedup();
+
         Machine {
             gpus: gpus_of(&found),
             handheld,
+            cpu,
+            memory_gib,
+            devices,
         }
     }
 }
@@ -261,11 +329,57 @@ mod tests {
         write("sys/bus/pci/devices/pci-04-00.1/vendor", "0x1002\n");
         write("sys/bus/pci/devices/pci-04-00.1/device", "0x1640\n");
 
+        write(
+            "proc/cpuinfo",
+            "processor	: 0
+model name	: AMD Custom APU   0932
+",
+        );
+        write(
+            "proc/meminfo",
+            "MemTotal:       15964112 kB
+MemFree: 1 kB
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-2/idVendor",
+            "1220
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-2/idProduct",
+            "8fe4
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-3/idVendor",
+            "1038
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-3/idProduct",
+            "12e0
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-4/idVendor",
+            "046d
+",
+        );
+        write(
+            "sys/bus/usb/devices/1-4/idProduct",
+            "c52b
+",
+        );
+
         assert_eq!(
             Machine::detect_in(&root),
             Machine {
                 gpus: vec![Gpu::Amd],
                 handheld: Some(Handheld::SteamDeckOled),
+                cpu: Some("AMD Custom APU 0932".into()),
+                memory_gib: Some(15),
+                devices: vec![Device::ArctisNovaProWireless, Device::GoXlrMini],
             }
         );
         std::fs::remove_dir_all(root).unwrap();

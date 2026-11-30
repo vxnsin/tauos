@@ -269,17 +269,26 @@ fn welcome(app: &App) -> Element<'_, Message> {
         .padding(24)
         .on_press(Message::Mode(mode))
     };
-    let mut found: Vec<String> = app.system.gpus.iter().map(|gpu| gpu.name().to_string()).collect();
-    found.push(match app.system.disks.len() {
-        1 => "1 disk".to_string(),
-        disks => format!("{disks} disks"),
+    let found = found_rows(app).into_iter().map(|(symbol, name, detail, status)| {
+        let status: Element<'_, Message> = match status {
+            Some((words, Status::Ok)) => tag(words).into(),
+            Some((words, Status::Note)) => text(words).size(13).style(style::text::dim).into(),
+            Some((words, Status::Warn)) => warned_owned(words),
+            None => space().into(),
+        };
+        row![
+            container(icon(symbol).size(20))
+                .center(36)
+                .style(style::container::mark),
+            column![text(name).size(15), hint(detail).size(13)]
+                .spacing(2)
+                .width(Fill),
+            status,
+        ]
+        .spacing(gap::NORMAL + 4.0)
+        .align_y(Alignment::Center)
+        .into()
     });
-    if app.online == Some(true) {
-        found.push("Internet connected".to_string());
-    }
-    let found = found
-        .into_iter()
-        .map(|thing| card(text(thing).size(13)).padding([6, 12]).into());
     column![
         row![
             way(
@@ -297,10 +306,106 @@ fn welcome(app: &App) -> Element<'_, Message> {
         ]
         .spacing(gap::LARGE),
         heading("Found on this computer"),
-        Row::with_children(found).spacing(gap::NORMAL).wrap(),
+        card(Column::with_children(found).spacing(gap::NORMAL)).padding(16),
     ]
     .spacing(gap::LARGE)
     .into()
+}
+
+#[derive(Clone, Copy)]
+enum Status {
+    /// Something TauOS does for it.
+    Ok,
+    Note,
+    Warn,
+}
+
+type Found = (&'static str, String, String, Option<(String, Status)>);
+
+/// What the first page tells about the machine, with what TauOS does about each thing.
+fn found_rows(app: &App) -> Vec<Found> {
+    let system = &app.system;
+    let mut rows: Vec<Found> = Vec::new();
+    for gpu in &system.gpus {
+        let status = match gpu {
+            crate::Gpu::Nvidia => ("Driver will be installed".to_string(), Status::Ok),
+            crate::Gpu::NvidiaLegacy => ("Runs on nouveau".to_string(), Status::Note),
+            crate::Gpu::Generic => ("No driver needed".to_string(), Status::Note),
+            crate::Gpu::Amd | crate::Gpu::Intel => ("Driver comes with Mesa".to_string(), Status::Ok),
+        };
+        rows.push((
+            "videogame_asset",
+            gpu.name().to_string(),
+            "Graphics".to_string(),
+            Some(status),
+        ));
+    }
+    if let Some(cpu) = &system.cpu {
+        rows.push(("memory", cpu.clone(), "Processor".to_string(), None));
+    }
+    if let Some(gib) = system.memory_gib {
+        rows.push(("memory_alt", format!("{gib} GiB"), "Memory".to_string(), None));
+    }
+    let biggest = system.disks.iter().max_by_key(|disk| disk.bytes);
+    if let Some(disk) = biggest {
+        let name = if disk.model.is_empty() {
+            "Disk"
+        } else {
+            disk.model.as_str()
+        };
+        let others = match system.disks.len() {
+            1 => String::new(),
+            n => format!(", and {} more", n - 1),
+        };
+        rows.push((
+            "hard_drive",
+            name.to_string(),
+            format!("{} GiB{others}", disk.bytes / GIB),
+            None,
+        ));
+    }
+    for device in &system.devices {
+        let status = if device.is_goxlr() {
+            ("GoXLR Utility will be installed".to_string(), Status::Ok)
+        } else {
+            ("Battery bridge available".to_string(), Status::Ok)
+        };
+        let symbol = if device.is_goxlr() { "tune" } else { "headphones" };
+        rows.push((
+            symbol,
+            device.name().to_string(),
+            "Plugged in".to_string(),
+            Some(status),
+        ));
+    }
+    let keyboard = KEYBOARDS.get(app.keyboard).map_or("", |k| k.name);
+    rows.push((
+        "keyboard",
+        keyboard.to_string(),
+        app.answers.timezone.clone(),
+        None,
+    ));
+    let internet = match app.online {
+        Some(true) => Some(("Connected".to_string(), Status::Ok)),
+        Some(false) => Some(("Needed to install".to_string(), Status::Warn)),
+        None => Some(("Checking".to_string(), Status::Note)),
+    };
+    rows.push((
+        "wifi",
+        "Internet".to_string(),
+        "For the packages".to_string(),
+        internet,
+    ));
+    rows
+}
+
+fn warned_owned<'a>(line: String) -> Element<'a, Message> {
+    text(line)
+        .size(13)
+        .style(|look: &Look| text::Style {
+            color: Some(look.warn),
+        })
+        .into()
 }
 
 /// A list that scrolls, with room for its scroller.
@@ -851,10 +956,13 @@ fn grid<'a>(cards: Vec<Element<'a, Message>>, across: usize) -> Column<'a, Messa
 /// A program's own icon, or its first letters where none was found.
 fn program_icon<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Message> {
     match app.icons.get(id) {
-        Some(handle) => iced::widget::image(handle.clone())
+        Some(super::icons::Icon::Raster(handle)) => iced::widget::image(handle.clone())
             .width(size)
             .height(size)
             .into(),
+        Some(super::icons::Icon::Vector(handle)) => {
+            iced::widget::svg(handle.clone()).width(size).height(size).into()
+        }
         None => {
             let letters: String = name.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
             container(text(letters).font(font::strong()).size(size * 0.36))

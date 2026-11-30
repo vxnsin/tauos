@@ -334,6 +334,10 @@ impl App {
         };
         // TauOS is made for games: the gaming set is where everyone starts
         app.toggle_profile("gaming");
+        // a GoXLR plugged in gets the program that runs it
+        if app.system.devices.iter().any(|device| device.is_goxlr()) {
+            app.answers.programs.push("goxlr".to_string());
+        }
         app.set_keyboard(0);
         // one disk that fits is the one; with more, the choice is made by hand
         if let [disk] = app.fitting_disks().as_slice() {
@@ -370,6 +374,9 @@ impl App {
                 },
             ],
             gpus: vec![Gpu::Generic],
+            cpu: None,
+            memory_gib: None,
+            devices: Vec::new(),
         }
     }
 
@@ -794,7 +801,16 @@ impl App {
 /// Opens the window and stays until it is closed.
 pub fn run(system: System, uuid: String, rehearsal: bool) -> iced::Result {
     iced::application(
-        move || App::new(system.clone(), uuid.clone(), rehearsal),
+        move || {
+            let app = App::new(system.clone(), uuid.clone(), rehearsal);
+            // the first page says whether the internet is there
+            let online = if rehearsal {
+                Task::none()
+            } else {
+                Task::perform(async { work::online() }, Message::Online)
+            };
+            (app, online)
+        },
         App::update,
         view::view,
     )

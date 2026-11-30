@@ -58,6 +58,9 @@ fn from_file(path: &PathBuf, dry_run: bool, uuid: &str) -> Plan {
                 ..Disk::default()
             }],
             gpus: vec![Gpu::Generic],
+            cpu: None,
+            memory_gib: None,
+            devices: Vec::new(),
         };
     }
     Plan::new(answers, &system, uuid).unwrap_or_else(|problems| {

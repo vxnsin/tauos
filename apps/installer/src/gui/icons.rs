@@ -6,16 +6,24 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use iced::widget::image::Handle;
+use iced::widget::svg;
 
 use crate::catalog;
 
 /// The size the store draws them at, twice over for sharp edges.
 const PIXELS: u32 = 88;
 
+/// A picture a program is known by: a drawn one, or one its makers drew as lines.
+#[derive(Clone, Debug)]
+pub enum Icon {
+    Raster(Handle),
+    Vector(svg::Handle),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Icons {
     /// By catalog id for the catalog's programs, by package name for the rest.
-    found: HashMap<String, Handle>,
+    found: HashMap<String, Icon>,
     folders: Vec<PathBuf>,
 }
 
@@ -36,13 +44,22 @@ impl Icons {
             .chain(catalog::BROWSERS)
             .chain(catalog::GROUPS.iter().flat_map(|group| group.programs));
         for program in programs {
-            let file = ours.join(format!("{}.png", program.id));
-            let handle = decode(&file).or_else(|| {
-                program
-                    .packages
-                    .iter()
-                    .find_map(|package| icons.find_package(package))
-            });
+            // ours first: a language or a tool has no icon in AppStream, and Code is known
+            // by VS Code's
+            let png = ours.join(format!("{}.png", program.id));
+            let lines = ours.join(format!("{}.svg", program.id));
+            let handle = decode(&png)
+                .or_else(|| {
+                    lines
+                        .is_file()
+                        .then(|| Icon::Vector(svg::Handle::from_path(&lines)))
+                })
+                .or_else(|| {
+                    program
+                        .packages
+                        .iter()
+                        .find_map(|package| icons.find_package(package))
+                });
             if let Some(handle) = handle {
                 icons.found.insert(program.id.to_string(), handle);
             }
@@ -66,11 +83,11 @@ impl Icons {
         }
     }
 
-    pub fn get(&self, id: &str) -> Option<&Handle> {
+    pub fn get(&self, id: &str) -> Option<&Icon> {
         self.found.get(id)
     }
 
-    fn find_package(&self, package: &str) -> Option<Handle> {
+    fn find_package(&self, package: &str) -> Option<Icon> {
         let prefix = format!("{package}_");
         self.folders.iter().find_map(|folder| {
             let mut names: Vec<PathBuf> = std::fs::read_dir(folder)
@@ -111,13 +128,13 @@ fn folders(root: &Path) -> Vec<PathBuf> {
     folders
 }
 
-fn decode(path: &Path) -> Option<Handle> {
+fn decode(path: &Path) -> Option<Icon> {
     let picture = image::open(path).ok()?;
     let picture = picture
         .resize(PIXELS, PIXELS, image::imageops::FilterType::Triangle)
         .into_rgba8();
     let (width, height) = picture.dimensions();
-    Some(Handle::from_rgba(width, height, picture.into_raw()))
+    Some(Icon::Raster(Handle::from_rgba(width, height, picture.into_raw())))
 }
 
 #[cfg(test)]
@@ -136,6 +153,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("tauos-icons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         png(&root.join("usr/share/tau/installer-icons/heroic.png"));
+        std::fs::write(
+            root.join("usr/share/tau/installer-icons/rust.svg"),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"/>",
+        )
+        .unwrap();
         let store = root.join("usr/share/swcatalog/icons/archlinux-arch-extra/64x64");
         png(&store.join("obs-studio_com.obsproject.Studio.png"));
         png(&store.join("htop_htop.png"));
@@ -143,7 +165,8 @@ mod tests {
         png(&store.join("firefox-developer-edition_firefox-developer-edition.png"));
 
         let mut icons = Icons::load_from(&root);
-        assert!(icons.get("heroic").is_some());
+        assert!(matches!(icons.get("heroic"), Some(Icon::Raster(_))));
+        assert!(matches!(icons.get("rust"), Some(Icon::Vector(_))));
         assert!(icons.get("obs").is_some(), "obs is the catalog id of obs-studio");
         assert!(icons.get("firefox").is_none());
         assert!(icons.get("htop").is_none());

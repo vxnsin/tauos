@@ -44,6 +44,10 @@ pub struct System {
     pub disks: Vec<Disk>,
     /// Each kind once, never empty.
     pub gpus: Vec<Gpu>,
+    pub cpu: Option<String>,
+    pub memory_gib: Option<u64>,
+    /// Plugged-in devices TauOS has something for.
+    pub devices: Vec<tau_hardware::Device>,
 }
 
 impl System {
@@ -128,10 +132,14 @@ impl System {
             })
             .collect();
 
+        let machine = tau_hardware::Machine::detect_in(root);
         System {
             firmware,
             disks,
-            gpus: tau_hardware::Machine::detect_in(root).gpus,
+            gpus: machine.gpus,
+            cpu: machine.cpu,
+            memory_gib: machine.memory_gib,
+            devices: machine.devices,
         }
     }
 }
@@ -503,6 +511,9 @@ pub(crate) mod tests {
                 },
             ],
             gpus: vec![Gpu::Amd],
+            cpu: None,
+            memory_gib: None,
+            devices: Vec::new(),
         }
     }
 
