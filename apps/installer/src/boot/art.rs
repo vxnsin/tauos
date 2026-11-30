@@ -72,10 +72,10 @@ impl Picture {
         // drawn in the units of brand/mark.svg, which is 512 wide
         let scale = size / 512.0;
         let (from, to) = (channels(from), channels(to));
-        let mut stem = vec![(256.0, 192.0), (256.0, 296.0)];
+        let mut stem = vec![(239.0, 85.0), (239.0, 341.0)];
         stem.extend((1..=12).map(|step| {
-            curve(
-                [(256.0, 296.0), (256.0, 326.0), (276.0, 342.0), (310.0, 338.0)],
+            quad(
+                [(239.0, 341.0), (239.0, 410.0), (324.0, 397.0)],
                 step as f32 / 12.0,
             )
         }));
@@ -83,27 +83,73 @@ impl Picture {
         let top = y.floor().max(0.0) as u32;
         let right = ((x + size).ceil() as u32).min(self.width);
         let bottom = ((y + size).ceil() as u32).min(self.height);
-        for row in top..bottom {
-            for column in left..right {
-                let point = ((column as f32 + 0.5 - x) / scale, (row as f32 + 0.5 - y) / scale);
-                let frame = rounded_square(point, (256.0, 256.0), 192.0, 104.0).abs() - 15.0;
-                let bar = segment(point, (172.0, 192.0), (340.0, 192.0)) - 19.0;
-                let stroke = stem
-                    .windows(2)
-                    .map(|pair| segment(point, pair[0], pair[1]))
-                    .fold(f32::MAX, f32::min)
-                    - 19.0;
-                let outside = frame.min(bar).min(stroke) * scale;
-                // half a pixel of soft edge on either side of the line
-                let amount = (0.5 - outside).clamp(0.0, 1.0);
-                if amount > 0.0 {
-                    let along = ((point.0 + point.1 - 128.0) / 768.0).clamp(0.0, 1.0);
-                    let color = [0, 1, 2].map(|c| from[c] + (to[c] - from[c]) * along);
-                    self.paint(column, row, color, amount);
+        let gradient = |point: (f32, f32)| {
+            let along = ((point.0 + point.1 - 170.0) / 684.0).clamp(0.0, 1.0);
+            [0, 1, 2].map(|c| from[c] + (to[c] - from[c]) * along)
+        };
+        // half a pixel of soft edge on either side of a line
+        let cover = |outside: f32| (0.5 - outside * scale).clamp(0.0, 1.0);
+        // the orbit's back half under the t, the t, then the front half and the planet over it
+        for layer in 0..3 {
+            for row in top..bottom {
+                for column in left..right {
+                    let point = ((column as f32 + 0.5 - x) / scale, (row as f32 + 0.5 - y) / scale);
+                    let (orbit, behind) = orbit(point);
+                    let amount = match layer {
+                        0 | 2 if behind == (layer == 0) => cover(orbit - 11.0) * 0.6,
+                        1 => {
+                            let bar = segment(point, (145.0, 188.0), (341.0, 188.0));
+                            let stroke = stem
+                                .windows(2)
+                                .map(|pair| segment(point, pair[0], pair[1]))
+                                .fold(bar, f32::min);
+                            cover(stroke - 32.0)
+                        }
+                        _ => 0.0,
+                    };
+                    if amount > 0.0 {
+                        self.paint(column, row, gradient(point), amount);
+                    }
+                    if layer == 2 {
+                        let planet = cover(distance(point, (432.0, 175.0)) - 30.0);
+                        if planet > 0.0 {
+                            self.paint(column, row, to, planet);
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+/// How far `point` is from the mark's orbit, a tilted ellipse, and whether it lies on the
+/// half that runs behind the t.
+fn orbit(point: (f32, f32)) -> (f32, bool) {
+    let (rx, ry) = (213.0_f32, 72.5_f32);
+    let (sin, cos) = 22.0_f32.to_radians().sin_cos();
+    let (dx, dy) = (point.0 - 256.0, point.1 - 273.0);
+    // into the ellipse's own frame, where it lies flat
+    let (lx, ly) = (dx * cos - dy * sin, dx * sin + dy * cos);
+    let f = (lx / rx).powi(2) + (ly / ry).powi(2) - 1.0;
+    let slope = ((2.0 * lx / (rx * rx)).powi(2) + (2.0 * ly / (ry * ry)).powi(2)).sqrt();
+    let near = if slope > 0.0 { f.abs() / slope } else { f32::MAX };
+    (near, ly < 0.0)
+}
+
+fn distance(a: (f32, f32), b: (f32, f32)) -> f32 {
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
+}
+
+/// The point at `t` on a quadratic Bézier curve.
+fn quad(points: [(f32, f32); 3], t: f32) -> (f32, f32) {
+    let u = 1.0 - t;
+    let weights = [u * u, 2.0 * u * t, t * t];
+    points
+        .iter()
+        .zip(weights)
+        .fold((0.0, 0.0), |(x, y), (point, weight)| {
+            (x + point.0 * weight, y + point.1 * weight)
+        })
 }
 
 fn channels(color: Color) -> [f32; 3] {
@@ -122,26 +168,6 @@ fn segment(point: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     };
     let (dx, dy) = (to_x - along_x * t, to_y - along_y * t);
     (dx * dx + dy * dy).sqrt()
-}
-
-/// How far `point` is outside the edge of a square with rounded corners, negative inside.
-fn rounded_square(point: (f32, f32), center: (f32, f32), half: f32, radius: f32) -> f32 {
-    let qx = (point.0 - center.0).abs() - (half - radius);
-    let qy = (point.1 - center.1).abs() - (half - radius);
-    let out = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
-    out + qx.max(qy).min(0.0) - radius
-}
-
-/// The point at `t` on a cubic Bézier curve.
-fn curve(points: [(f32, f32); 4], t: f32) -> (f32, f32) {
-    let u = 1.0 - t;
-    let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-    points
-        .iter()
-        .zip(weights)
-        .fold((0.0, 0.0), |(x, y), (point, weight)| {
-            (x + point.0 * weight, y + point.1 * weight)
-        })
 }
 
 /// The mark alone on nothing, `size` pixels square, for a menu to lay over its own
@@ -188,40 +214,41 @@ mod tests {
     fn distances() {
         assert_eq!(segment((5.0, 3.0), (0.0, 0.0), (10.0, 0.0)), 3.0);
         assert_eq!(segment((-4.0, 3.0), (0.0, 0.0), (10.0, 0.0)), 5.0);
-        assert_eq!(rounded_square((0.0, 0.0), (0.0, 0.0), 10.0, 2.0), -10.0);
-        assert_eq!(rounded_square((12.0, 0.0), (0.0, 0.0), 10.0, 2.0), 2.0);
-        assert_eq!(
-            curve([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)], 0.0),
-            (0.0, 0.0)
-        );
-        assert_eq!(
-            curve([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)], 1.0),
-            (1.0, 0.0)
-        );
+        assert_eq!(distance((0.0, 0.0), (3.0, 4.0)), 5.0);
+        assert_eq!(quad([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)], 0.0), (0.0, 0.0));
+        assert_eq!(quad([(0.0, 0.0), (0.0, 1.0), (1.0, 1.0)], 1.0), (1.0, 1.0));
+        // the planet sits on the orbit, on its back half; its lowest point is in front
+        let (near, behind) = orbit((432.0, 175.0));
+        assert!(near < 1.0 && behind, "{near}");
+        let (near, behind) = orbit((283.2, 340.2));
+        assert!(near < 1.0 && !behind, "{near}");
+        assert!(orbit((256.0, 273.0)).0 > 60.0, "the middle is far from it");
     }
 
     #[test]
-    fn the_mark_has_its_frame_bar_and_stem_and_nothing_around_them() {
+    fn the_mark_has_its_t_orbit_and_planet_and_nothing_around_them() {
         let tones = nebula();
         let picture = mark(&tones, 512);
-        // the frame's left side, the bar, the stem, the hook at the stem's foot
-        for (x, y) in [(64, 256), (200, 192), (256, 250), (305, 338)] {
+        // the bar, the stem, the stem's foot, the planet
+        for (x, y) in [(200, 188), (239, 250), (310, 399), (432, 175)] {
             assert_eq!(picture.at(x, y)[3], 255, "({x}, {y}) is drawn");
         }
-        // inside the frame beside the stem, the corners, the middle of the top edge's gap
-        for (x, y) in [(150, 300), (0, 0), (511, 511), (20, 256), (256, 120)] {
+        // the orbit, see-through
+        assert!(picture.at(58, 353)[3] > 100);
+        // inside the orbit beside the stem, the corners, above the t
+        for (x, y) in [(150, 300), (0, 0), (511, 511), (256, 40)] {
             assert_eq!(picture.at(x, y)[3], 0, "({x}, {y}) is empty");
         }
         // the edges are soft
         let small = mark(&tones, 112);
-        assert!((0..112).any(|x| (1..255).contains(&small.at(x, 56)[3])));
-        // primary at the top left, the tertiary tone at the bottom right
-        let [r, g, b, _] = picture.at(70, 170);
-        let [pr, pg, pb] = rgb(tones.primary);
-        assert!(r.abs_diff(pr) < 12 && g.abs_diff(pg) < 12 && b.abs_diff(pb) < 12);
-        let [r, g, b, _] = picture.at(440, 344);
+        assert!((0..112).any(|x| (1..255).contains(&small.at(x, 41)[3])));
+        // the planet in the tertiary tone, the bar's left end nearer the primary
+        let [r, g, b, _] = picture.at(432, 175);
         let [tr, tg, tb] = rgb(tones.tertiary);
-        assert!(r.abs_diff(tr) < 12 && g.abs_diff(tg) < 12 && b.abs_diff(tb) < 12);
+        assert!(r.abs_diff(tr) < 4 && g.abs_diff(tg) < 4 && b.abs_diff(tb) < 4);
+        let [r, _, _, _] = picture.at(150, 188);
+        let [pr, ..] = rgb(tones.primary);
+        assert!(r.abs_diff(pr) < r.abs_diff(tr) + 1);
     }
 
     #[test]
