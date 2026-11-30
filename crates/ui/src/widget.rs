@@ -330,20 +330,35 @@ pub fn app_tile<'a, Message: 'a>(name: &str, size: f32) -> Container<'a, Message
     })
 }
 
+fn hex(color: iced::Color) -> String {
+    let [r, g, b, _] = color.into_rgba8();
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// The mark as SVG: a t with an orbit around it, whose back half runs behind the t and
+/// whose front half crosses it, and a planet on it. `stroke` and `planet` are paints.
+/// Lines are a little heavier than in `brand/mark.svg`, which is drawn large.
+fn mark_svg(defs: &str, stroke: &str, planet: &str) -> String {
+    format!(
+        concat!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">{defs}"##,
+            r##"<g fill="none" stroke="{s}" stroke-linecap="round">"##,
+            r##"<path d="M43 273A213 72.5 0 0 1 469 273" stroke-width="22" opacity=".6" transform="rotate(-22 256 273)"/>"##,
+            r##"<path d="M239 85V341Q239 410 324 397" stroke-width="64"/>"##,
+            r##"<path d="M145 188H341" stroke-width="64"/>"##,
+            r##"<path d="M469 273A213 72.5 0 0 1 43 273" stroke-width="22" opacity=".6" transform="rotate(-22 256 273)"/>"##,
+            r##"</g><circle cx="432" cy="175" r="30" fill="{p}"/></svg>"##,
+        ),
+        defs = defs,
+        s = stroke,
+        p = planet,
+    )
+}
+
 /// The TauOS mark in one color, for where it sits on a fill of its own.
 pub fn mark_plain<'a>(color: iced::Color, size: f32) -> Svg<'a, Look> {
-    let [r, g, b, _] = color.into_rgba8();
-    let image = format!(
-        concat!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">"##,
-            r##"<g fill="none" stroke="#{:02x}{:02x}{:02x}" stroke-linecap="round">"##,
-            r##"<path d="M256 64H344A104 104 0 0 1 448 168V344A104 104 0 0 1 344 448H168A104 104 0 0 1 64 344V168A104 104 0 0 1 168 64Z" stroke-width="30"/>"##,
-            r##"<path d="M172 192H340" stroke-width="38"/>"##,
-            r##"<path d="M256 192V296C256 326 276 342 310 338" stroke-width="38"/>"##,
-            r##"</g></svg>"##,
-        ),
-        r, g, b,
-    );
+    let paint = hex(color);
+    let image = mark_svg("", &paint, &paint);
     svg(svg::Handle::from_memory(image.into_bytes()))
         .width(size)
         .height(size)
@@ -351,24 +366,15 @@ pub fn mark_plain<'a>(color: iced::Color, size: f32) -> Svg<'a, Look> {
 
 /// The TauOS mark, drawn in the look's own colors.
 pub fn mark<'a>(look: &Look, size: f32) -> Svg<'a, Look> {
-    let hex = |c: iced::Color| {
-        let [r, g, b, _] = c.into_rgba8();
-        format!("#{r:02x}{g:02x}{b:02x}")
-    };
-    let image = format!(
+    let defs = format!(
         concat!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">"##,
-            r##"<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="64" y1="64" x2="448" y2="448">"##,
+            r##"<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="85" y1="85" x2="427" y2="427">"##,
             r##"<stop offset="0" stop-color="{}"/><stop offset="1" stop-color="{}"/></linearGradient></defs>"##,
-            r##"<g fill="none" stroke="url(#g)" stroke-linecap="round">"##,
-            r##"<path d="M256 64H344A104 104 0 0 1 448 168V344A104 104 0 0 1 344 448H168A104 104 0 0 1 64 344V168A104 104 0 0 1 168 64Z" stroke-width="30"/>"##,
-            r##"<path d="M172 192H340" stroke-width="38"/>"##,
-            r##"<path d="M256 192V296C256 326 276 342 310 338" stroke-width="38"/>"##,
-            r##"</g></svg>"##,
         ),
         hex(look.primary),
         hex(look.tertiary),
     );
+    let image = mark_svg(&defs, "url(#g)", &hex(look.tertiary));
     svg(svg::Handle::from_memory(image.into_bytes()))
         .width(size)
         .height(size)

@@ -1,25 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1030 300" width="515" height="150" role="img" aria-labelledby="t">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="450" height="150" role="img" aria-labelledby="t">
 <title id="t">TauOS</title>
 <style>
-.frame{stroke-dasharray:1360;stroke-dashoffset:1360;animation:draw 1.1s cubic-bezier(.3,.7,.3,1) forwards}
-.bar{stroke-dasharray:170;stroke-dashoffset:170;animation:draw .45s cubic-bezier(.3,.7,.3,1) .6s forwards}
-.stem{stroke-dasharray:186;stroke-dashoffset:186;animation:draw .5s cubic-bezier(.3,.7,.3,1) .85s forwards}
+.stem{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .5s cubic-bezier(.3,.7,.3,1) forwards}
+.bar{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .35s cubic-bezier(.3,.7,.3,1) .3s forwards}
+.back{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .55s linear .65s forwards}
+.front{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .55s linear 1.2s forwards}
+.flash{opacity:0;transform-box:fill-box;transform-origin:center;animation:flash .7s ease-out 2.65s}
 @keyframes draw{to{stroke-dashoffset:0}}
+@keyframes flash{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(2.6)}}
 .l{opacity:0;animation:lin .55s cubic-bezier(.2,.8,.3,1) forwards}
 @keyframes lin{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
-@media (prefers-reduced-motion:reduce){.frame,.bar,.stem{animation:none;stroke-dashoffset:0}.l{animation:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.stem,.bar,.back,.front{animation:none;stroke-dashoffset:0}.l{animation:none;opacity:1}.flash{animation:none}}
 </style>
-<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="64" y1="64" x2="448" y2="448"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f0abc8"/></linearGradient></defs>
+<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="85" y1="85" x2="427" y2="427"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#f0abc8"/></linearGradient></defs>
 <g transform="translate(40 50) scale(0.390625)">
-<path class="frame" d="M256 64H344A104 104 0 0 1 448 168V344A104 104 0 0 1 344 448H168A104 104 0 0 1 64 344V168A104 104 0 0 1 168 64Z" fill="none" stroke="url(#g)" stroke-width="30"/>
-<path class="bar" d="M172 192H340" fill="none" stroke="url(#g)" stroke-width="38" stroke-linecap="round"/>
-<path class="stem" d="M256 192V296C256 326 276 342 310 338" fill="none" stroke="url(#g)" stroke-width="38" stroke-linecap="round"/>
+<g transform="rotate(-22 256 273)">
+<path class="back" pathLength="1" d="M43 273A213 72.5 0 0 1 469 273" fill="none" stroke="url(#g)" stroke-width="15" stroke-linecap="round" opacity=".6"/>
+<g opacity="0">
+<animateMotion id="lapb" begin="0.65s" dur="1.1s" fill="freeze" path="M43 273A213 72.5 0 1 1 469 273A213 72.5 0 1 1 43 273" keyPoints="0;1" keyTimes="0;1" calcMode="linear"/>
+<animateMotion begin="lapb.end" dur=".9s" fill="freeze" path="M43 273A213 72.5 0 1 1 469 273A213 72.5 0 1 1 43 273" keyPoints="0;0.444" keyTimes="0;1" calcMode="spline" keySplines=".2 .8 .3 1"/>
+<set attributeName="opacity" to="1" begin="0.65s" end="1.2s"/>
+<set attributeName="opacity" to="1" begin="1.75s" fill="freeze"/>
+<circle class="flash" r="23.5" fill="#f0abc8"/>
+<circle r="23.5" fill="#f0abc8"/>
+</g>
+</g>
+<path class="stem" pathLength="1" d="M239 85V341Q239 410 324 397" fill="none" stroke="url(#g)" stroke-width="60" stroke-linecap="round"/>
+<path class="bar" pathLength="1" d="M145 188H341" fill="none" stroke="url(#g)" stroke-width="60" stroke-linecap="round"/>
+<g transform="rotate(-22 256 273)">
+<path class="front" pathLength="1" d="M469 273A213 72.5 0 0 1 43 273" fill="none" stroke="url(#g)" stroke-width="15" stroke-linecap="round" opacity=".6"/>
+<g opacity="0">
+<animateMotion id="lapf" begin="0.65s" dur="1.1s" fill="freeze" path="M43 273A213 72.5 0 1 1 469 273A213 72.5 0 1 1 43 273" keyPoints="0;1" keyTimes="0;1" calcMode="linear"/>
+<animateMotion begin="lapf.end" dur=".9s" fill="freeze" path="M43 273A213 72.5 0 1 1 469 273A213 72.5 0 1 1 43 273" keyPoints="0;0.444" keyTimes="0;1" calcMode="spline" keySplines=".2 .8 .3 1"/>
+<set attributeName="opacity" to="1" begin="1.2s" end="1.75s"/>
+<circle r="29" fill="#ffc4dc"/>
+</g>
+</g>
 </g>
 <g transform="translate(290 75)" fill="none" stroke="#1d1b20" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
-<g transform="translate(0 0)"><path class="l" style="animation-delay:0.75s" d="M15 15H115M65 15V135"/></g>
-<g transform="translate(132 0)"><path class="l" style="animation-delay:0.83s" d="M92.5 97.5A37.5 37.5 0 1 1 55 60A37.5 37.5 0 0 1 92.5 97.5M110 60V135"/></g>
-<g transform="translate(279 0)"><path class="l" style="animation-delay:0.91s" d="M15 60V97.5A37.5 37.5 0 0 0 90 97.5V60M90 60V135"/></g>
-<g transform="translate(414 0)"><path class="l" style="animation-delay:0.99s" d="M135 75A60 60 0 1 1 75 15A60 60 0 0 1 135 75Z"/></g>
-<g transform="translate(580 0)"><path class="l" style="animation-delay:1.07s" d="M100 32C88 10 22 10 22 45C22 80 98 70 98 110C98 142 30 142 18 118"/></g>
+<g><path class="l" style="animation-delay:1.1s" d="M45 15V105Q45 135 78 133M15 60H85"/></g>
+<g transform="translate(115 0)"><path class="l" style="animation-delay:1.18s" d="M92.5 97.5A37.5 37.5 0 1 1 55 60A37.5 37.5 0 0 1 92.5 97.5M110 60V135"/></g>
+<g transform="translate(255 0)"><path class="l" style="animation-delay:1.26s" d="M15 60V97.5A37.5 37.5 0 0 0 90 97.5V60M90 60V135"/></g>
+<g transform="translate(375 0)" stroke="#6750a4"><path class="l" style="animation-delay:1.34s" d="M90 97.5A37.5 37.5 0 1 1 15 97.5A37.5 37.5 0 1 1 90 97.5Z"/></g>
+<g transform="translate(475 0)" stroke="#6750a4"><path class="l" style="animation-delay:1.42s" d="M82 72C74 58 26 58 26 78C26 98 84 92 84 114C84 138 30 138 20 122"/></g>
 </g>
 </svg>

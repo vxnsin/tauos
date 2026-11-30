@@ -97,6 +97,8 @@ fn apply(value: &str, filter: &str, palette: &BTreeMap<String, String>) -> Optio
     Some(match (name, arg) {
         ("bare", "") => color.to_string()[1..].to_string(),
         ("rgb", "") => format!("{},{},{}", color.r, color.g, color.b),
+        // a terminal's truecolor foreground, as fastfetch takes its colors
+        ("ansi", "") => format!("38;2;{};{};{}", color.r, color.g, color.b),
         ("argb", "") => format!("#ff{}", &color.to_string()[1..]),
         ("alpha", a) if a.len() == 2 && a.bytes().all(|b| b.is_ascii_hexdigit()) => format!("{color}{a}"),
         ("lighten", n) => color.lighten(percent(n)?).to_string(),
@@ -137,6 +139,7 @@ mod tests {
         let p = palette();
         assert_eq!(render("{{colors.primary|bare}}", &p).unwrap(), "6464c8");
         assert_eq!(render("{{colors.primary|rgb}}", &p).unwrap(), "100,100,200");
+        assert_eq!(render("{{colors.primary|ansi}}", &p).unwrap(), "38;2;100;100;200");
         assert_eq!(render("{{colors.primary|argb}}", &p).unwrap(), "#ff6464c8");
         assert_eq!(render("{{colors.primary|alpha:80}}", &p).unwrap(), "#6464c880");
     }

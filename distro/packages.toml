@@ -16,7 +16,7 @@ units = ["distro/units/tau-hardware.service"]
 depends = [
     "hyprland", "libxkbcommon", "wayland", "greetd", "cage", "pipewire", "wireplumber",
     "networkmanager", "bluez", "bluez-utils", "brightnessctl", "upower", "wl-clipboard", "xdg-utils",
-    "power-profiles-daemon", "ttf-rubik", "ttf-tau-symbols", "ttf-jetbrains-mono",
+    "power-profiles-daemon", "ttf-rubik", "ttf-tau-symbols", "ttf-jetbrains-mono", "fastfetch",
 ]
 
 [package.tau-apps]
