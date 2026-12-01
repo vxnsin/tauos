@@ -16,11 +16,11 @@ written from scratch in Rust.
 
 ## Planned
 
-- **Layouts**: tiling, an infinite canvas, or a classic desktop with a taskbar and start menu
-- **Games session**: boots straight into Steam, like a console
-- **Apps**: settings, files, terminal, media, wallpapers
-- **Themes**: seven, or colors from the wallpaper
-- **Hardware**: x86-64 first, ARM later. AMD, Intel and NVIDIA. Desktops, laptops, handhelds
+- Layouts: tiling, an infinite canvas, or a classic desktop with a taskbar and start menu
+- Games session: boots straight into Steam, like a console
+- Apps: settings, files, terminal, media, wallpapers
+- Themes: seven, or colors from the wallpaper
+- Hardware: x86-64 first, ARM later. AMD, Intel and NVIDIA. Desktops, laptops, handhelds
 
 ## Build
 
