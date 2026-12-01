@@ -5,3 +5,5 @@ edition.workspace = true
 description = "GoXLR in the shell"
 
 [dependencies]
+serde_json.workspace = true
+tau-ipc = { path = "../../crates/ipc" }

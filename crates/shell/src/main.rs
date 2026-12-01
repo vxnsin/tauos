@@ -427,7 +427,8 @@ mod surfaces {
                 Panel::Control => {
                     self.control = Some(
                         ControlCenter::open(self.bar.status, self.facts)
-                            .with_devices(self.bar.peripherals.clone(), self.bar.batteries.clone()),
+                            .with_devices(self.bar.peripherals.clone(), self.bar.batteries.clone())
+                            .with_goxlr(self.bar.goxlr.clone()),
                     );
                     self.bar.control_open = true;
                     let asked = Task::perform(tau_ui::time::apart(Facts::read), |facts| {
@@ -906,6 +907,15 @@ mod surfaces {
                     self.after(effects)
                 }
                 Message::Bar(FromBar::Feed(Event::Call(call))) => self.call(call),
+                Message::Bar(FromBar::Feed(Event::Goxlr(mixer))) => {
+                    self.bar.goxlr = mixer.clone();
+                    let Some(center) = &mut self.control else {
+                        return Task::none();
+                    };
+                    let shape = center.shape();
+                    center.follow_goxlr(mixer);
+                    self.reshape_control(shape)
+                }
                 Message::Bar(FromBar::Feed(Event::Peripherals(list))) => {
                     let before = std::mem::replace(&mut self.bar.peripherals, list);
                     let alerts = devices::alerts(&before, &self.bar.peripherals, &self.bar.batteries);

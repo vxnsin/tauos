@@ -215,6 +215,53 @@ pub enum BatteryEvent {
     Changed(Vec<Peripheral>),
 }
 
+/// A GoXLR as its utility reports it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mixer {
+    pub serial: String,
+    /// A Mini, with no fader for System.
+    pub mini: bool,
+    /// A to D, in their order on the device.
+    pub faders: Vec<Fader>,
+    /// Every channel's volume from 0 to 100, by the utility's name like `System`.
+    pub volumes: std::collections::BTreeMap<String, u8>,
+}
+
+/// One of the four faders. Where it stands is its channel's volume: software cannot move
+/// it, only mute it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fader {
+    /// `A` to `D`.
+    pub name: String,
+    /// The channel on it, like `Mic`, `Chat`, `Music` or `Game`.
+    pub channel: String,
+    pub percent: u8,
+    pub muted: bool,
+}
+
+/// Calls the GoXLR bridge takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GoxlrCall {
+    /// Answers with the mixer, or nothing while there is none.
+    Mixer,
+    SetMute {
+        fader: String,
+        muted: bool,
+    },
+    /// For a channel without a fader, like `System` on a Mini.
+    SetVolume {
+        channel: String,
+        percent: u8,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GoxlrEvent {
+    Changed(Option<Mixer>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

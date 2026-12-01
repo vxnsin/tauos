@@ -32,6 +32,8 @@ pub struct Bar {
     /// The headsets, mice and controllers with a battery, as the bridge said last.
     pub peripherals: Vec<tau_ipc::Peripheral>,
     pub batteries: tau_config::Batteries,
+    /// The GoXLR, while there is one and its utility runs.
+    pub goxlr: Option<tau_ipc::Mixer>,
 }
 
 #[derive(Clone, Debug)]
@@ -131,6 +133,7 @@ impl Bar {
             missed: 0,
             peripherals: Vec::new(),
             batteries: settings.batteries,
+            goxlr: None,
         }
     }
 
@@ -142,6 +145,7 @@ impl Bar {
             }
             Message::Feed(Event::Status(status)) => self.status = status,
             Message::Feed(Event::Peripherals(list)) => self.peripherals = list,
+            Message::Feed(Event::Goxlr(mixer)) => self.goxlr = mixer,
             // read the theme and the settings again; the other calls are for whoever holds
             // the bar, which opens and closes the parts
             Message::Feed(Event::Call(tau_ipc::ShellCall::Reload)) => {

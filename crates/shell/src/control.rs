@@ -3,11 +3,12 @@
 //! headsets, mice and controllers.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use iced::widget::{Row, column, container, row, text};
 use iced::{Alignment, Fill};
 use tau_config::Batteries;
-use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint, Peripheral};
+use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint, GoxlrCall, GoxlrEvent, Mixer, Peripheral};
 use tau_ui::drawer::{Edge, Shape, Slide, drawer};
 use tau_ui::widget::{card, icon_button, slider, tabs, tile};
 use tau_ui::{Element, control, padding, size, style};
@@ -15,6 +16,7 @@ use tau_ui::{Element, control, padding, size, style};
 use crate::bar::{network_icon, volume_icon};
 use crate::devices;
 use crate::feed::{Network, Status};
+use crate::goxlr;
 use crate::run::said;
 
 /// How wide what is in the drawer is.
@@ -53,6 +55,8 @@ pub enum Message {
     Over(Slider, f32),
     Grab(Slider),
     Release,
+    /// The mute button of a GoXLR fader, by its name `A` to `D`.
+    FaderMute(String),
     /// What the other programs said about this machine.
     Facts(Facts),
 }
@@ -99,7 +103,10 @@ pub struct ControlCenter {
     real: bool,
     pub tab: Tab,
     peripherals: Vec<Peripheral>,
+    goxlr: Option<Mixer>,
+    /// When a volume last went to the GoXLR: a slider moves faster than it should be told.
     batteries: Batteries,
+    sent: Option<Instant>,
 }
 
 /// The brightness of the first backlight under `root` (`/sys/class/backlight`), 0 to 1.
@@ -149,6 +156,8 @@ impl ControlCenter {
             real: true,
             tab: Tab::default(),
             peripherals: Vec::new(),
+            goxlr: None,
+            sent: None,
             batteries: Batteries::default(),
         }
     }
@@ -163,6 +172,52 @@ impl ControlCenter {
     /// Takes the bridge's newest list.
     pub fn follow_devices(&mut self, peripherals: Vec<Peripheral>) {
         self.peripherals = peripherals;
+    }
+
+    /// With the GoXLR, while there is one.
+    pub fn with_goxlr(mut self, mixer: Option<Mixer>) -> ControlCenter {
+        self.goxlr = mixer;
+        self
+    }
+
+    /// Takes what the GoXLR bridge says now. Not while the volume is held: the hand is
+    /// ahead of the utility.
+    pub fn follow_goxlr(&mut self, mixer: Option<Mixer>) {
+        if self.held != Some(Slider::Volume) {
+            self.goxlr = mixer;
+        }
+    }
+
+    /// Tells the GoXLR bridge, apart from the drawing.
+    fn tell_goxlr(&self, call: GoxlrCall) {
+        if self.real {
+            std::thread::spawn(move || {
+                if let Ok(mut bridge) = Client::<GoxlrCall, GoxlrEvent>::connect(Endpoint::Goxlr) {
+                    let _ = bridge.call::<()>(call);
+                }
+            });
+        }
+    }
+
+    /// The System channel's volume, where a GoXLR has one: it takes the volume slider.
+    fn system(&self) -> Option<u8> {
+        self.goxlr.as_ref()?.volumes.get("System").copied()
+    }
+
+    fn toggle_fader(&mut self, name: &str) {
+        let Some(fader) = self
+            .goxlr
+            .as_mut()
+            .and_then(|mixer| mixer.faders.iter_mut().find(|fader| fader.name == name))
+        else {
+            return;
+        };
+        fader.muted = !fader.muted;
+        let call = GoxlrCall::SetMute {
+            fader: fader.name.clone(),
+            muted: fader.muted,
+        };
+        self.tell_goxlr(call);
     }
 
     /// A made-up one, for pictures and tests: it shows what it is given and runs nothing.
@@ -184,6 +239,8 @@ impl ControlCenter {
             real: false,
             tab: Tab::default(),
             peripherals: Vec::new(),
+            goxlr: None,
+            sent: None,
             batteries: Batteries::default(),
         }
     }
@@ -211,6 +268,9 @@ impl ControlCenter {
                 if self.brightness.is_some() {
                     height += 12.0 + control::SLIDER;
                 }
+                if let Some(mixer) = self.goxlr.as_ref().filter(|mixer| !mixer.faders.is_empty()) {
+                    height += 12.0 + goxlr::height(mixer);
+                }
                 height
             }
             Tab::Devices => {
@@ -227,6 +287,23 @@ impl ControlCenter {
 
     fn set(&mut self, slider: Slider, value: f32) {
         match slider {
+            Slider::Volume if self.system().is_some() => {
+                let percent = (value * 100.0).round().clamp(0.0, 100.0) as u8;
+                if let Some(mixer) = &mut self.goxlr {
+                    mixer.volumes.insert("System".to_string(), percent);
+                }
+                // at most every 60 ms; the last one goes when the slider is let go
+                if self
+                    .sent
+                    .is_none_or(|sent| sent.elapsed() >= Duration::from_millis(60))
+                {
+                    self.sent = Some(Instant::now());
+                    self.tell_goxlr(GoxlrCall::SetVolume {
+                        channel: "System".to_string(),
+                        percent,
+                    });
+                }
+            }
             Slider::Volume => {
                 let muted = self.status.volume.is_some_and(|(_, muted)| muted);
                 self.status.volume = Some((value, muted));
@@ -272,6 +349,18 @@ impl ControlCenter {
                 }
                 self.game_mode = Some(!on);
             }
+            // with a GoXLR the microphone is the one on its fader
+            Message::Mic if self.goxlr.as_ref().and_then(goxlr::mic).is_some() => {
+                let name = self
+                    .goxlr
+                    .as_ref()
+                    .and_then(goxlr::mic)
+                    .map(|fader| fader.name.clone());
+                if let Some(name) = name {
+                    self.toggle_fader(&name);
+                }
+            }
+            Message::FaderMute(name) => self.toggle_fader(&name),
             Message::Mic => {
                 if let Some(muted) = self.status.mic_muted {
                     self.run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]);
@@ -288,7 +377,17 @@ impl ControlCenter {
                 self.held = Some(slider);
                 self.set(slider, self.over[slider as usize]);
             }
-            Message::Release => self.held = None,
+            Message::Release => {
+                if self.held == Some(Slider::Volume)
+                    && let Some(percent) = self.system()
+                {
+                    self.tell_goxlr(GoxlrCall::SetVolume {
+                        channel: "System".to_string(),
+                        percent,
+                    });
+                }
+                self.held = None;
+            }
             Message::Facts(facts) => {
                 self.wifi = facts.wifi;
                 self.bluetooth = facts.bluetooth;
@@ -336,7 +435,11 @@ impl ControlCenter {
             Some(false) => off,
             None => "not here",
         };
-        let (bluetooth, game, mic) = (self.bluetooth, self.game_mode, status.mic_muted);
+        let mic = match self.goxlr.as_ref().and_then(goxlr::mic) {
+            Some(fader) => Some(fader.muted),
+            None => status.mic_muted,
+        };
+        let (bluetooth, game) = (self.bluetooth, self.game_mode);
         let bluetooth_icon = if bluetooth == Some(true) {
             "bluetooth"
         } else {
@@ -378,7 +481,10 @@ impl ControlCenter {
         ]
         .spacing(8);
 
-        let (volume, muted) = status.volume.unwrap_or((0.0, false));
+        let (volume, muted) = match self.system() {
+            Some(percent) => (f32::from(percent) / 100.0, false),
+            None => status.volume.unwrap_or((0.0, false)),
+        };
         let mut pane = column![
             tiles,
             row![
@@ -397,6 +503,9 @@ impl ControlCenter {
             .align_y(Alignment::Center),
         ]
         .spacing(12);
+        if let Some(mixer) = self.goxlr.as_ref().filter(|mixer| !mixer.faders.is_empty()) {
+            pane = pane.push(goxlr::card(mixer, Message::FaderMute));
+        }
         if let Some(brightness) = self.brightness {
             let name = if brightness < 0.35 {
                 "brightness_low"
@@ -522,5 +631,54 @@ mod tests {
             (Some(false), Some(true), Some(true))
         );
         assert_eq!(center.status.mic_muted, Some(true));
+    }
+
+    #[test]
+    fn with_a_goxlr_its_faders_take_the_mic_and_the_volume_takes_system() {
+        let fader = |name: &str, channel: &str| tau_ipc::Fader {
+            name: name.into(),
+            channel: channel.into(),
+            percent: 50,
+            muted: false,
+        };
+        let mixer = Mixer {
+            serial: "S1".into(),
+            mini: true,
+            faders: vec![fader("A", "Mic"), fader("B", "Chat")],
+            volumes: [("System".to_string(), 40)].into(),
+        };
+        let center = ControlCenter::made_up(status(), None, None, None, None);
+        let without = center.shape().along;
+        let mut center = center.with_goxlr(Some(mixer.clone()));
+        assert_eq!(center.shape().along, without + 12.0 + goxlr::height(&mixer));
+
+        center.update(Message::Mic);
+        let faders = &center.goxlr.as_ref().unwrap().faders;
+        assert!(
+            faders[0].muted && !faders[1].muted,
+            "the mic tile mutes the mic fader"
+        );
+        assert_eq!(
+            center.status.mic_muted,
+            Some(false),
+            "not the computer's microphone"
+        );
+        center.update(Message::FaderMute("B".into()));
+        assert!(center.goxlr.as_ref().unwrap().faders[1].muted);
+
+        center.update(Message::Over(Slider::Volume, 0.7));
+        center.update(Message::Grab(Slider::Volume));
+        assert_eq!(center.system(), Some(70));
+        assert_eq!(
+            center.status.volume,
+            Some((0.5, false)),
+            "the computer's own stays"
+        );
+        // what the bridge says while the slider is held does not pull it back
+        center.follow_goxlr(Some(mixer.clone()));
+        assert_eq!(center.system(), Some(70));
+        center.update(Message::Release);
+        center.follow_goxlr(Some(mixer));
+        assert_eq!(center.system(), Some(40));
     }
 }

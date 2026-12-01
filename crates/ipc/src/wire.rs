@@ -10,6 +10,7 @@ pub enum Endpoint {
     Shell,
     Canvas,
     Battery,
+    Goxlr,
 }
 
 impl Endpoint {
@@ -19,6 +20,7 @@ impl Endpoint {
             Endpoint::Shell => "shell",
             Endpoint::Canvas => "canvas",
             Endpoint::Battery => "battery",
+            Endpoint::Goxlr => "goxlr",
         }
     }
 

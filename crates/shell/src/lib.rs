@@ -10,6 +10,7 @@ pub mod dashboard;
 pub mod devices;
 pub mod feed;
 pub mod frame;
+pub mod goxlr;
 pub mod hotkeys;
 pub mod launcher;
 pub mod media;

@@ -6,7 +6,10 @@ use std::time::Duration;
 use chrono::{Local, Timelike};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
-use tau_ipc::{BatteryCall, BatteryEvent, Client, Connection, Endpoint, Peripheral, ShellCall, ShellEvent};
+use tau_ipc::{
+    BatteryCall, BatteryEvent, Client, Connection, Endpoint, GoxlrCall, GoxlrEvent, Mixer, Peripheral,
+    ShellCall, ShellEvent,
+};
 
 /// How this machine reaches the network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -40,6 +43,8 @@ pub enum Event {
     Status(Status),
     /// The headsets, mice and controllers with a battery, whenever one of them changes.
     Peripherals(Vec<Peripheral>),
+    /// The GoXLR, or None while there is none or its utility does not run.
+    Goxlr(Option<Mixer>),
     /// Something asked the shell to open, close or reload.
     Call(ShellCall),
 }
@@ -61,6 +66,28 @@ fn batteries(to: &UnboundedSender<Event>) {
             }
             // what the bridge said last is no longer known to be true
             if to.unbounded_send(Event::Peripherals(Vec::new())).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(10));
+    }
+}
+
+/// Follows the GoXLR bridge the same way.
+fn goxlr(to: &UnboundedSender<Event>) {
+    loop {
+        if let Ok(mut bridge) = Client::<GoxlrCall, GoxlrEvent>::connect(Endpoint::Goxlr)
+            && let Ok(mixer) = bridge.call::<Option<Mixer>>(GoxlrCall::Mixer)
+        {
+            if to.unbounded_send(Event::Goxlr(mixer)).is_err() {
+                return;
+            }
+            while let Ok(GoxlrEvent::Changed(mixer)) = bridge.event() {
+                if to.unbounded_send(Event::Goxlr(mixer)).is_err() {
+                    return;
+                }
+            }
+            if to.unbounded_send(Event::Goxlr(None)).is_err() {
                 return;
             }
         }
@@ -245,6 +272,8 @@ pub fn feed() -> impl Stream<Item = Event> {
     std::thread::spawn(move || calls(&for_calls));
     let for_batteries = to.clone();
     std::thread::spawn(move || batteries(&for_batteries));
+    let for_goxlr = to.clone();
+    std::thread::spawn(move || goxlr(&for_goxlr));
     let (nudge, nudged) = std::sync::mpsc::channel();
     std::thread::spawn(move || sound(&nudge));
     std::thread::spawn(move || watch(&to, &nudged));
