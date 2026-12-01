@@ -3520,6 +3520,10 @@ version = "0.1.0"
 [[package]]
 name = "tau-bridge-goxlr"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tau-ipc",
+]
 
 [[package]]
 name = "tau-bridge-spotify"
