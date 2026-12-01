@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tau_bridge_battery::{Table, scan};
+use tau_bridge_battery::{Table, bluez, scan};
 use tau_ipc::{BatteryCall, BatteryEvent, Connection, Endpoint, Peripheral, Sender};
 
 const EVERY: Duration = Duration::from_secs(60);
@@ -53,8 +53,12 @@ fn watch(peripherals: Arc<Mutex<Vec<Peripheral>>>, clients: Clients) {
     let table = Table::builtin();
     let mut told = HashSet::new();
     loop {
-        let found = scan(Path::new("/"), &table);
-        for problem in found.problems {
+        let (bluetooth, bluez_problem) = match bluez::read() {
+            Ok(devices) => (devices, None),
+            Err(err) => (Vec::new(), Some(format!("BlueZ: {err}"))),
+        };
+        let found = scan(Path::new("/"), &table, bluetooth);
+        for problem in found.problems.into_iter().chain(bluez_problem) {
             if told.insert(problem.clone()) {
                 eprintln!("tau-bridge-battery: {problem}");
             }
