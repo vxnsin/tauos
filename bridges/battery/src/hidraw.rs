@@ -79,7 +79,11 @@ fn ask(dev: &Path, entry: &Entry) -> std::io::Result<Option<Reading>> {
         .write(true)
         .custom_flags(O_NONBLOCK)
         .open(dev)?;
-    file.write_all(&entry.packet())?;
+    let packet = entry.packet();
+    // without a request the device tells its battery in what it sends anyway
+    if !packet.is_empty() {
+        file.write_all(&packet)?;
+    }
     let mut answer = [0u8; 128];
     let start = Instant::now();
     loop {

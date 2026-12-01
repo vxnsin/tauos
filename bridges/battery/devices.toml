@@ -186,3 +186,15 @@ request = [0x06, 0xff, 0xbb, 0x02]
 size = 52
 reply = [0x06, 0xff, 0xbb, 0x02]
 level = { byte = 7, max = 100 }
+
+[[device]]
+name = "8BitDo Ultimate 2 Wireless"
+vendor = 0x2dc8
+# DInput mode only (hold B while switching on): XInput and Switch modes report nothing
+products = [0x6012]
+# nothing to ask: it streams input reports, and report 1 holds the battery
+request = []
+size = 0
+reply = [0x01]
+level = { byte = 14, max = 100, mask = 0x7f }
+charging = { byte = 14, mask = 0x80 }

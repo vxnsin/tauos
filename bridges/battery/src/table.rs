@@ -231,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn the_8bitdo_is_not_asked_and_reads_from_its_input_report() {
+        let table = Table::builtin();
+        let pad = table.find(0x2dc8, 0x6012, Some(0)).unwrap();
+        assert!(pad.packet().is_empty());
+        assert_eq!(pad.read(&at(34, &[(0, 1), (14, 0x80 | 57)])), battery(57, true));
+        assert_eq!(pad.read(&at(34, &[(0, 1), (14, 88)])), battery(88, false));
+        assert!(!pad.answers(&at(34, &[(0, 3)])));
+        // older firmware sends 12 bytes without the battery
+        assert_eq!(pad.read(&at(12, &[(0, 1)])), None);
+    }
+
+    #[test]
     fn a_broken_table_says_why() {
         assert!(Table::parse("[[device]]\nname = \"x\"").is_err());
         assert!(Table::parse("").unwrap().devices.is_empty());

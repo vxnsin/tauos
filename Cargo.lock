@@ -3510,6 +3510,7 @@ dependencies = [
  "serde",
  "tau-ipc",
  "toml",
+ "zbus",
 ]
 
 [[package]]

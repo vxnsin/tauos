@@ -8,3 +8,4 @@ description = "The batteries of headsets, mice and controllers in the shell"
 serde.workspace = true
 toml.workspace = true
 tau-ipc = { path = "../../crates/ipc" }
+zbus = "5"
