@@ -54,6 +54,10 @@ fn nodes(root: &Path) -> Vec<Node> {
         .flatten()
         .filter_map(|entry| {
             let device = entry.path().join("device");
+            // a kernel driver reports this one already, and asking beside it can confuse it
+            if has_entries(&device.join("power_supply")) {
+                return None;
+            }
             let uevent = std::fs::read_to_string(device.join("uevent")).ok()?;
             let (vendor, product) = hid_id(&uevent)?;
             let interface = std::fs::canonicalize(&device)
@@ -80,16 +84,23 @@ fn ask(dev: &Path, entry: &Entry) -> std::io::Result<Option<Reading>> {
     let start = Instant::now();
     loop {
         match file.read(&mut answer) {
-            Ok(n) => return Ok(entry.read(&answer[..n])),
+            Ok(n) if entry.answers(&answer[..n]) => return Ok(entry.read(&answer[..n])),
+            // something the device sent unasked, or nothing yet
+            Ok(_) if start.elapsed() < WAIT => {}
             Err(err) if err.kind() == ErrorKind::WouldBlock && start.elapsed() < WAIT => {
                 std::thread::sleep(Duration::from_millis(10));
             }
+            Ok(_) => return Err(std::io::Error::new(ErrorKind::TimedOut, "no answer")),
             Err(err) if err.kind() == ErrorKind::WouldBlock => {
                 return Err(std::io::Error::new(ErrorKind::TimedOut, "no answer"));
             }
             Err(err) => return Err(err),
         }
     }
+}
+
+fn has_entries(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_some())
 }
 
 /// `HID_ID=0003:00001038:000012E0` from a uevent file.

@@ -1,5 +1,11 @@
 # Devices whose battery the kernel does not report: what to send them over hidraw and
-# where the answer holds the level. `level.max` is what the device calls full.
+# where the answer holds the level. Protocol facts from HeadsetControl, rivalcfg and rigbat.
+#
+# request  the bytes written, the first one the report id or 0 where there is none
+# reply    what the answer starts with; other reports on the interface are skipped
+# level    byte, its empty `min` and full `max`, and a `mask` for the bits that count
+# offline  the device is off or out of reach: `byte` is one of `is`
+# charging the same, or any bit of `mask` set when there is no `is`
 
 [[device]]
 name = "Arctis Nova Pro Wireless"
@@ -10,4 +16,173 @@ interface = 4
 request = [0x06, 0xb0]
 size = 31
 level = { byte = 6, max = 8 }
-state = { byte = 15, offline = [0x01], charging = [0x02] }
+offline = { byte = 15, is = [0x01] }
+charging = { byte = 15, is = [0x02] }
+
+[[device]]
+name = "Arctis Nova Pro Omni"
+vendor = 0x1038
+products = [0x2290]
+interface = 3
+request = [0x01, 0xb0]
+size = 64
+reply = [0x01, 0xb0]
+level = { byte = 6, max = 100 }
+offline = { byte = 15, is = [0x01] }
+charging = { byte = 15, is = [0x02] }
+
+[[device]]
+name = "Arctis Nova 7"
+vendor = 0x1038
+# 7, 7X, 7P, Diablo IV and WoW editions before the firmware that counts in percent
+products = [0x2202, 0x2206, 0x220a, 0x223a, 0x227a, 0x22a4]
+interface = 3
+request = [0x00, 0xb0]
+size = 2
+reply = [0xb0]
+level = { byte = 2, max = 4 }
+offline = { byte = 3, is = [0x00] }
+charging = { byte = 3, is = [0x01, 0x02] }
+
+[[device]]
+name = "Arctis Nova 7"
+vendor = 0x1038
+# Gen 2, the V2 models and the 7 family after the January 2026 firmware
+products = [0x22a1, 0x227e, 0x2258, 0x229e, 0x22ad, 0x22a9, 0x22a5, 0x22a7, 0x2298]
+interface = 3
+request = [0x00, 0xb0]
+size = 2
+reply = [0xb0]
+level = { byte = 2, max = 100 }
+offline = { byte = 3, is = [0x00] }
+charging = { byte = 3, is = [0x01, 0x02] }
+
+[[device]]
+name = "Arctis 7+"
+vendor = 0x1038
+products = [0x220e, 0x2212, 0x2216, 0x2236]
+interface = 3
+request = [0x00, 0xb0]
+size = 2
+reply = [0xb0]
+level = { byte = 2, max = 4 }
+offline = { byte = 1, is = [0x01] }
+charging = { byte = 3, is = [0x01] }
+
+[[device]]
+name = "Arctis Nova 5"
+vendor = 0x1038
+# Nova 5 and 5X base stations
+products = [0x2232, 0x2253]
+interface = 3
+request = [0x00, 0xb0]
+size = 2
+reply = [0xb0]
+level = { byte = 3, max = 100 }
+offline = { byte = 1, is = [0x02] }
+charging = { byte = 4, is = [0x01] }
+
+[[device]]
+name = "Arctis Nova 3 Wireless"
+vendor = 0x1038
+# 3P and 3X
+products = [0x2269, 0x226d]
+interface = 3
+request = [0x00, 0xb0]
+size = 2
+reply = [0xb0]
+level = { byte = 3, max = 100 }
+offline = { byte = 1, is = [0x02] }
+charging = { byte = 4, is = [0x01] }
+
+[[device]]
+name = "Arctis 1 Wireless"
+vendor = 0x1038
+# Arctis 1, 1 Xbox, 7X and 7P
+products = [0x12b3, 0x12b6, 0x12d7, 0x12d5]
+interface = 3
+request = [0x06, 0x12]
+size = 2
+level = { byte = 3, max = 100 }
+offline = { byte = 2, is = [0x01] }
+
+[[device]]
+name = "Arctis 7"
+vendor = 0x1038
+# Arctis 7, 7 2019, Pro 2019 and Pro GameDAC
+products = [0x1260, 0x12ad, 0x1252, 0x1280]
+interface = 5
+request = [0x06, 0x18]
+size = 2
+level = { byte = 2, max = 100 }
+
+[[device]]
+name = "Arctis 9"
+vendor = 0x1038
+products = [0x12c2, 0x12c4]
+interface = 0
+request = [0x00, 0x20]
+size = 2
+level = { byte = 3, min = 0x64, max = 0x9a }
+charging = { byte = 4, is = [0x01] }
+
+[[device]]
+name = "Rival 3 Wireless"
+vendor = 0x1038
+# the 2.4 GHz dongles of the first and second generation
+products = [0x1830, 0x1872]
+interface = 3
+# no numbered reports: a leading zero on the way out, none on the answer
+request = [0x00, 0xaa, 0x01]
+size = 65
+level = { byte = 0, max = 100 }
+charging = { byte = 2 }
+
+[[device]]
+name = "Rival 650 Wireless"
+vendor = 0x1038
+# over the dongle and over the cable
+products = [0x1726, 0x172b]
+interface = 0
+request = [0x00, 0xaa, 0x01]
+size = 65
+level = { byte = 0, max = 100 }
+charging = { byte = 2 }
+
+[[device]]
+name = "Aerox and Prime Wireless"
+vendor = 0x1038
+# Aerox 3, 5 and 9, Prime and Prime Mini over their dongles, special editions included
+products = [0x1838, 0x1878, 0x1852, 0x185c, 0x1858, 0x1874, 0x1840, 0x1848]
+interface = 3
+# a short write stalls: the full 64 bytes after the report id
+request = [0x00, 0xd2]
+size = 65
+reply = [0xd2]
+# steps of five percent from 1, the top bit says charging, all bits set when asleep
+level = { byte = 1, min = 1, max = 21, mask = 0x7f }
+offline = { byte = 1, is = [0xff] }
+charging = { byte = 1, mask = 0x80 }
+
+[[device]]
+name = "Aerox and Prime Wireless"
+vendor = 0x1038
+# the same mice over their cable
+products = [0x183a, 0x187a, 0x1854, 0x185e, 0x1862, 0x185a, 0x1876, 0x1842, 0x184a]
+interface = 3
+request = [0x00, 0x92]
+size = 65
+reply = [0x92]
+level = { byte = 1, min = 1, max = 21, mask = 0x7f }
+offline = { byte = 1, is = [0xff] }
+charging = { byte = 1, mask = 0x80 }
+
+[[device]]
+name = "HyperX Cloud II Wireless"
+vendor = 0x03f0
+products = [0x0696, 0x018b]
+interface = 0
+request = [0x06, 0xff, 0xbb, 0x02]
+size = 52
+reply = [0x06, 0xff, 0xbb, 0x02]
+level = { byte = 7, max = 100 }
