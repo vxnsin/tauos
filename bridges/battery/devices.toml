@@ -11,3 +11,15 @@ request = [0x06, 0xb0]
 size = 31
 level = { byte = 6, max = 8 }
 state = { byte = 15, offline = [0x01], charging = [0x02] }
+
+[[device]]
+name = "Rival 3 Wireless Gen 2"
+vendor = 0x1038
+# the 2.4 GHz dongle
+products = [0x1872]
+interface = 3
+# no numbered reports: a leading zero on the way out, none on the answer
+request = [0x00, 0xaa, 0x01]
+size = 65
+level = { byte = 0, max = 100 }
+state = { byte = 2, charging = [0x01] }

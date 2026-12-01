@@ -139,6 +139,25 @@ mod tests {
     }
 
     #[test]
+    fn the_rival_3_gen_2_answers_in_percent() {
+        let table = Table::builtin();
+        let rival = table.find(0x1038, 0x1872, Some(3)).unwrap();
+        assert!(table.find(0x1038, 0x1872, Some(2)).is_none());
+        let packet = rival.packet();
+        assert_eq!((packet.len(), &packet[..3]), (65, &[0x00, 0xaa, 0x01][..]));
+        let battery = |percent, charging| {
+            Some(Reading::Battery(Battery {
+                label: None,
+                percent,
+                charging,
+            }))
+        };
+        // what the mouse answered on a real dongle
+        assert_eq!(rival.read(&[0x49, 0x00, 0x00]), battery(73, false));
+        assert_eq!(rival.read(&[0x64, 0x00, 0x01]), battery(100, true));
+    }
+
+    #[test]
     fn a_broken_table_says_why() {
         assert!(Table::parse("[[device]]\nname = \"x\"").is_err());
         assert!(Table::parse("").unwrap().devices.is_empty());
