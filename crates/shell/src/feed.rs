@@ -6,7 +6,7 @@ use std::time::Duration;
 use chrono::{Local, Timelike};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
-use tau_ipc::{Connection, Endpoint, ShellCall, ShellEvent};
+use tau_ipc::{BatteryCall, BatteryEvent, Client, Connection, Endpoint, Peripheral, ShellCall, ShellEvent};
 
 /// How this machine reaches the network.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,8 +38,34 @@ pub enum Event {
         date: String,
     },
     Status(Status),
+    /// The headsets, mice and controllers with a battery, whenever one of them changes.
+    Peripherals(Vec<Peripheral>),
     /// Something asked the shell to open, close or reload.
     Call(ShellCall),
+}
+
+/// Follows the battery bridge: its list at once, then every change. Without the bridge
+/// the list is empty, and it is asked again a little later.
+fn batteries(to: &UnboundedSender<Event>) {
+    loop {
+        if let Ok(mut bridge) = Client::<BatteryCall, BatteryEvent>::connect(Endpoint::Battery)
+            && let Ok(list) = bridge.call::<Vec<Peripheral>>(BatteryCall::Peripherals)
+        {
+            if to.unbounded_send(Event::Peripherals(list)).is_err() {
+                return;
+            }
+            while let Ok(BatteryEvent::Changed(list)) = bridge.event() {
+                if to.unbounded_send(Event::Peripherals(list)).is_err() {
+                    return;
+                }
+            }
+            // what the bridge said last is no longer known to be true
+            if to.unbounded_send(Event::Peripherals(Vec::new())).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(10));
+    }
 }
 
 fn clock(to: &UnboundedSender<Event>) {
@@ -217,6 +243,8 @@ pub fn feed() -> impl Stream<Item = Event> {
     std::thread::spawn(move || clock(&for_clock));
     let for_calls = to.clone();
     std::thread::spawn(move || calls(&for_calls));
+    let for_batteries = to.clone();
+    std::thread::spawn(move || batteries(&for_batteries));
     let (nudge, nudged) = std::sync::mpsc::channel();
     std::thread::spawn(move || sound(&nudge));
     std::thread::spawn(move || watch(&to, &nudged));

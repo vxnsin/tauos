@@ -8,6 +8,7 @@ use tau_config::Layout;
 use tau_ui::widget::{icon, icon_button, mark, pill};
 use tau_ui::{Element, Look, control, font, frame, size, style};
 
+use crate::devices;
 use crate::feed::{self, Event, Network, Status};
 
 /// How tall the bar is, which is also how much of the screen it keeps for itself.
@@ -28,6 +29,9 @@ pub struct Bar {
     pub history_open: bool,
     /// How many notifications came unseen: the bell has a dot while there are any.
     pub missed: usize,
+    /// The headsets, mice and controllers with a battery, as the bridge said last.
+    pub peripherals: Vec<tau_ipc::Peripheral>,
+    pub batteries: tau_config::Batteries,
 }
 
 #[derive(Clone, Debug)]
@@ -114,16 +118,19 @@ impl Default for Bar {
 
 impl Bar {
     pub fn new() -> Bar {
+        let settings = settings();
         Bar {
             look: look(),
             time: String::new(),
             date: String::new(),
             status: Status::default(),
-            canvas: settings().layout == Layout::Canvas,
+            canvas: settings.layout == Layout::Canvas,
             power_open: false,
             control_open: false,
             history_open: false,
             missed: 0,
+            peripherals: Vec::new(),
+            batteries: settings.batteries,
         }
     }
 
@@ -134,11 +141,14 @@ impl Bar {
                 self.date = date;
             }
             Message::Feed(Event::Status(status)) => self.status = status,
+            Message::Feed(Event::Peripherals(list)) => self.peripherals = list,
             // read the theme and the settings again; the other calls are for whoever holds
             // the bar, which opens and closes the parts
             Message::Feed(Event::Call(tau_ipc::ShellCall::Reload)) => {
+                let settings = settings();
                 self.look = look();
-                self.canvas = settings().layout == Layout::Canvas;
+                self.canvas = settings.layout == Layout::Canvas;
+                self.batteries = settings.batteries;
             }
             Message::Feed(Event::Call(_)) => {}
             Message::Launcher
@@ -171,6 +181,16 @@ impl Bar {
         }
         if let Some(muted) = status.mic_muted {
             icons = icons.push(small(if muted { "mic_off" } else { "mic" }.to_string(), muted));
+        }
+        // a headset or a mouse that runs low, or every one if the settings say so
+        for device in &self.peripherals {
+            if let Some(state) = devices::in_bar(device, &self.batteries) {
+                icons = icons.push(icon(devices::icon_of(device.kind)).size(19).style(match state {
+                    devices::State::Critical => style::text::error,
+                    devices::State::Low => style::text::warn,
+                    devices::State::Fine | devices::State::Charging => style::text::dim,
+                }));
+            }
         }
         if let Some((level, charging)) = status.battery {
             icons = icons.push(small(battery_icon(level, charging), level < 0.15 && !charging));

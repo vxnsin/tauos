@@ -64,6 +64,12 @@ pub mod text {
     pub fn ok(look: &Look) -> Style {
         Style { color: Some(look.ok) }
     }
+
+    pub fn warn(look: &Look) -> Style {
+        Style {
+            color: Some(look.warn),
+        }
+    }
 }
 
 pub mod container {

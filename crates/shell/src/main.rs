@@ -16,6 +16,7 @@ mod surfaces {
     use tau_shell::bar::Bar;
     use tau_shell::control::{self, ControlCenter, Facts};
     use tau_shell::dashboard::{self, Dashboard};
+    use tau_shell::devices;
     use tau_shell::feed::Event;
     use tau_shell::hotkeys::{self, Hotkeys};
     use tau_shell::launcher::{self, Launcher};
@@ -424,7 +425,10 @@ mod surfaces {
                     )
                 }
                 Panel::Control => {
-                    self.control = Some(ControlCenter::open(self.bar.status, self.facts));
+                    self.control = Some(
+                        ControlCenter::open(self.bar.status, self.facts)
+                            .with_devices(self.bar.peripherals.clone(), self.bar.batteries.clone()),
+                    );
                     self.bar.control_open = true;
                     let asked = Task::perform(tau_ui::time::apart(Facts::read), |facts| {
                         Message::Control(control::Message::Facts(facts.unwrap_or_default()))
@@ -712,6 +716,26 @@ mod surfaces {
             }
         }
 
+        /// Gives the control center's surface the size its drawer has now, if that is
+        /// another than `before`: another tab, or devices that came or went.
+        fn reshape_control(&self, before: Shape) -> Task<Message> {
+            let (Some(center), Some(id)) = (&self.control, self.drawers[Panel::Control as usize].surface)
+            else {
+                return Task::none();
+            };
+            let shape = center.shape();
+            if shape == before {
+                return Task::none();
+            }
+            let size = shape.surface();
+            Task::done(Message::Resize {
+                id,
+                anchor: Anchor::Right | Anchor::Top,
+                size: LayerSize::px(size.width as u32, size.height as u32),
+            })
+            .chain(body_only(id, shape))
+        }
+
         /// Gives the launcher's surface the size its drawer has now.
         fn resize_launcher(&self) -> Task<Message> {
             let (Some(launcher), Some(id)) = (&self.launcher, self.drawers[Panel::Launcher as usize].surface)
@@ -882,6 +906,24 @@ mod surfaces {
                     self.after(effects)
                 }
                 Message::Bar(FromBar::Feed(Event::Call(call))) => self.call(call),
+                Message::Bar(FromBar::Feed(Event::Peripherals(list))) => {
+                    let before = std::mem::replace(&mut self.bar.peripherals, list);
+                    let alerts = devices::alerts(&before, &self.bar.peripherals, &self.bar.batteries);
+                    let mut tasks: Vec<Task<Message>> = alerts
+                        .into_iter()
+                        .map(|alert| {
+                            let heard =
+                                tau_shell::bus::own("Battery", &alert.title, &alert.body, alert.critical);
+                            Task::done(Message::Notes(notifications::Message::Heard(heard)))
+                        })
+                        .collect();
+                    if let Some(center) = &mut self.control {
+                        let shape = center.shape();
+                        center.follow_devices(self.bar.peripherals.clone());
+                        tasks.push(self.reshape_control(shape));
+                    }
+                    Task::batch(tasks)
+                }
                 Message::Bar(message) => {
                     let before = self.bar.status.volume;
                     // the clock's minute also makes the notifications' ages older
@@ -987,10 +1029,12 @@ mod surfaces {
                 }
                 // a drawer on its way back in no longer listens
                 Message::Control(message) if self.out == Some(Panel::Control) => {
-                    if let Some(center) = &mut self.control {
-                        center.update(message);
-                    }
-                    Task::none()
+                    let Some(center) = &mut self.control else {
+                        return Task::none();
+                    };
+                    let before = center.shape();
+                    center.update(message);
+                    self.reshape_control(before)
                 }
                 Message::Launcher(message) if self.out == Some(Panel::Launcher) => {
                     match self.launcher.as_mut().map(|launcher| launcher.update(message)) {

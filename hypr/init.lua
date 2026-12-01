@@ -119,4 +119,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("tau-shell")
     -- A GoXLR does nothing until its daemon has loaded a profile into it
     if has("/usr/bin/goxlr-daemon") then hl.exec_cmd("goxlr-daemon") end
+    -- the batteries in the control center and the bar
+    if has("/usr/bin/tau-bridge-battery") then hl.exec_cmd("tau-bridge-battery") end
 end)

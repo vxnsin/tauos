@@ -48,7 +48,24 @@ pub fn tell(what: Tell) {
 
 struct Service {
     heard: UnboundedSender<Heard>,
-    next: AtomicU32,
+}
+
+/// The number the next notification gets, whether a program sent it or the desktop.
+static NEXT: AtomicU32 = AtomicU32::new(1);
+
+pub fn next_id() -> u32 {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// A notification of the desktop's own, as if `app` had sent it.
+pub fn own(app: &str, title: &str, body: &str, critical: bool) -> Heard {
+    Heard::Notify(entry(next_id(), app, title, body, &[], critical, -1, now()))
 }
 
 /// One notification as it arrives, turned into an [`Entry`].
@@ -107,15 +124,8 @@ impl Service {
         hints: HashMap<&str, Value<'_>>,
         expire_timeout: i32,
     ) -> u32 {
-        let id = if replaces_id != 0 {
-            replaces_id
-        } else {
-            self.next.fetch_add(1, Ordering::Relaxed)
-        };
+        let id = if replaces_id != 0 { replaces_id } else { next_id() };
         let critical = matches!(hints.get("urgency"), Some(Value::U8(2)));
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
         let entry = entry(
             id,
             app_name,
@@ -124,7 +134,7 @@ impl Service {
             &actions,
             critical,
             expire_timeout,
-            now,
+            now(),
         );
         let _ = self.heard.unbounded_send(Heard::Notify(entry));
         id
@@ -141,10 +151,7 @@ impl Service {
 pub fn heard() -> impl Stream<Item = Heard> {
     let (to, from) = unbounded();
     std::thread::spawn(move || {
-        let service = Service {
-            heard: to,
-            next: AtomicU32::new(1),
-        };
+        let service = Service { heard: to };
         let connection = zbus::blocking::connection::Builder::session()
             .and_then(|bus| bus.name(NAME))
             .and_then(|bus| bus.serve_at(PATH, service))

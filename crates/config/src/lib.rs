@@ -4,4 +4,6 @@ mod paths;
 mod settings;
 
 pub use paths::Paths;
-pub use settings::{Error, Fonts, GameMode, Layout, Settings, Weather};
+pub use settings::{
+    Batteries, BatteryBar, DeviceBattery, Error, Fonts, GameMode, Layout, Limits, Settings, Weather,
+};

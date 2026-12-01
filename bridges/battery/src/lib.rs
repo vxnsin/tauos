@@ -8,7 +8,7 @@ mod table;
 
 use std::path::Path;
 
-use tau_ipc::{Battery, Peripheral};
+use tau_ipc::{Battery, Kind, Peripheral};
 
 pub use table::{Entry, Reading, Table};
 
@@ -22,6 +22,7 @@ pub struct Scan {
 pub struct Bluetooth {
     pub address: String,
     pub name: String,
+    pub kind: Kind,
     pub percent: u8,
 }
 
@@ -48,6 +49,7 @@ fn only_new(bluetooth: Vec<Bluetooth>, known: &[String]) -> Vec<Peripheral> {
             Some(Peripheral {
                 id: format!("bt:{address}"),
                 name: device.name,
+                kind: device.kind,
                 batteries: vec![Battery {
                     label: None,
                     percent: device.percent,
@@ -79,6 +81,7 @@ mod tests {
         let device = |address: &str, name: &str| Bluetooth {
             address: address.into(),
             name: name.into(),
+            kind: Kind::Headset,
             percent: 40,
         };
         let known = vec!["ps-controller-battery-a0:5a:5e:11:22:33".to_string()];
@@ -94,6 +97,7 @@ mod tests {
             vec![Peripheral {
                 id: "bt:38:18:4c:aa:bb:cc".into(),
                 name: "WH-1000XM5".into(),
+                kind: Kind::Headset,
                 batteries: vec![Battery {
                     label: None,
                     percent: 40,
@@ -107,6 +111,7 @@ mod tests {
         Peripheral {
             id: id.into(),
             name: name.into(),
+            kind: Kind::Other,
             batteries: vec![Battery {
                 label: None,
                 percent,
