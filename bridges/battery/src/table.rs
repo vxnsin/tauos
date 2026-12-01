@@ -9,6 +9,7 @@ pub struct Table {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Entry {
     pub name: String,
     pub vendor: u16,
@@ -18,23 +19,51 @@ pub struct Entry {
     pub request: Vec<u8>,
     /// The report size the device expects, the request padded with zeros to it.
     pub size: usize,
+    /// What the answer starts with. Other reports on the same interface are skipped.
+    #[serde(default)]
+    pub reply: Vec<u8>,
     pub level: Level,
-    pub state: Option<State>,
+    pub offline: Option<Flag>,
+    pub charging: Option<Flag>,
 }
 
+/// Where the level is: `byte` masked with `mask`, `min` empty and `max` full.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Level {
     pub byte: usize,
+    #[serde(default)]
+    pub min: u8,
     pub max: u8,
+    #[serde(default = "every_bit")]
+    pub mask: u8,
 }
 
+/// A byte of the answer that says yes or no: one of `is`, or any bit of `mask` set when
+/// `is` is empty.
 #[derive(Debug, Deserialize)]
-pub struct State {
+#[serde(deny_unknown_fields)]
+pub struct Flag {
     pub byte: usize,
     #[serde(default)]
-    pub offline: Vec<u8>,
-    #[serde(default)]
-    pub charging: Vec<u8>,
+    pub is: Vec<u8>,
+    #[serde(default = "every_bit")]
+    pub mask: u8,
+}
+
+fn every_bit() -> u8 {
+    0xff
+}
+
+impl Flag {
+    fn set(&self, answer: &[u8]) -> Option<bool> {
+        let value = answer.get(self.byte)? & self.mask;
+        Some(if self.is.is_empty() {
+            value != 0
+        } else {
+            self.is.contains(&value)
+        })
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,22 +98,29 @@ impl Entry {
         packet
     }
 
+    /// Whether a report read from the device is the answer, not something it sent unasked.
+    pub fn answers(&self, report: &[u8]) -> bool {
+        report.starts_with(&self.reply)
+    }
+
     /// What an answer says, or `None` when it is too short to say it.
     pub fn read(&self, answer: &[u8]) -> Option<Reading> {
-        let level = *answer.get(self.level.byte)?;
-        let mut charging = false;
-        if let Some(state) = &self.state {
-            let state_byte = *answer.get(state.byte)?;
-            if state.offline.contains(&state_byte) {
-                return Some(Reading::Offline);
-            }
-            charging = state.charging.contains(&state_byte);
+        if let Some(offline) = &self.offline
+            && offline.set(answer)?
+        {
+            return Some(Reading::Offline);
         }
-        let max = u32::from(self.level.max.max(1));
-        let percent = u32::from(level.min(self.level.max)) * 100 / max;
+        let charging = match &self.charging {
+            Some(flag) => flag.set(answer)?,
+            None => false,
+        };
+        let Level { byte, min, max, mask } = self.level;
+        let raw = (*answer.get(byte)? & mask).clamp(min, max.max(min));
+        let span = u32::from(max.saturating_sub(min).max(1));
+        let percent = u32::from(raw - min) * 100 / span;
         Some(Reading::Battery(Battery {
             label: None,
-            percent: percent as u8,
+            percent: percent.min(100) as u8,
             charging,
         }))
     }
@@ -94,21 +130,38 @@ impl Entry {
 mod tests {
     use super::*;
 
-    fn nova_pro_answer(level: u8, state: u8) -> Vec<u8> {
-        let mut answer = vec![0; 128];
-        answer[6] = level;
-        answer[15] = state;
+    fn battery(percent: u8, charging: bool) -> Option<Reading> {
+        Some(Reading::Battery(Battery {
+            label: None,
+            percent,
+            charging,
+        }))
+    }
+
+    fn at(len: usize, bytes: &[(usize, u8)]) -> Vec<u8> {
+        let mut answer = vec![0; len];
+        for &(index, value) in bytes {
+            answer[index] = value;
+        }
         answer
     }
 
     #[test]
-    fn the_builtin_table_loads_and_finds_the_nova_pro_on_its_interface() {
+    fn the_builtin_table_loads_and_finds_devices_on_their_interface() {
         let table = Table::builtin();
         assert!(table.find(0x1038, 0x12e0, Some(4)).is_some());
         assert!(table.find(0x1038, 0x12e5, Some(4)).is_some());
         assert!(table.find(0x1038, 0x12e0, Some(0)).is_none());
         assert!(table.find(0x1038, 0x12e0, None).is_none());
         assert!(table.find(0x046d, 0x12e0, Some(4)).is_none());
+        // a product id is in one entry only
+        let mut seen = std::collections::HashSet::new();
+        for entry in &table.devices {
+            for product in &entry.products {
+                assert!(seen.insert((entry.vendor, *product)), "{product:#06x} twice");
+            }
+        }
+        assert!(seen.len() > 40, "{}", seen.len());
     }
 
     #[test]
@@ -117,24 +170,19 @@ mod tests {
         let packet = table.find(0x1038, 0x12e0, Some(4)).unwrap().packet();
         assert_eq!(packet.len(), 31);
         assert_eq!(&packet[..3], &[0x06, 0xb0, 0x00]);
+        let packet = table.find(0x1038, 0x1852, Some(3)).unwrap().packet();
+        assert_eq!((packet.len(), &packet[..2]), (65, &[0x00, 0xd2][..]));
     }
 
     #[test]
-    fn answers_become_levels_charging_or_offline() {
+    fn the_nova_pro_says_level_charging_or_offline() {
         let table = Table::builtin();
         let nova = table.find(0x1038, 0x12e0, Some(4)).unwrap();
-        let battery = |percent, charging| {
-            Some(Reading::Battery(Battery {
-                label: None,
-                percent,
-                charging,
-            }))
-        };
-        assert_eq!(nova.read(&nova_pro_answer(6, 0x08)), battery(75, false));
-        assert_eq!(nova.read(&nova_pro_answer(8, 0x02)), battery(100, true));
+        assert_eq!(nova.read(&at(128, &[(6, 6), (15, 0x08)])), battery(75, false));
+        assert_eq!(nova.read(&at(128, &[(6, 8), (15, 0x02)])), battery(100, true));
         // more than full is full
-        assert_eq!(nova.read(&nova_pro_answer(200, 0x08)), battery(100, false));
-        assert_eq!(nova.read(&nova_pro_answer(6, 0x01)), Some(Reading::Offline));
+        assert_eq!(nova.read(&at(128, &[(6, 200), (15, 0x08)])), battery(100, false));
+        assert_eq!(nova.read(&at(128, &[(6, 6), (15, 0x01)])), Some(Reading::Offline));
         assert_eq!(nova.read(&[0; 10]), None);
     }
 
@@ -145,21 +193,48 @@ mod tests {
         assert!(table.find(0x1038, 0x1872, Some(2)).is_none());
         let packet = rival.packet();
         assert_eq!((packet.len(), &packet[..3]), (65, &[0x00, 0xaa, 0x01][..]));
-        let battery = |percent, charging| {
-            Some(Reading::Battery(Battery {
-                label: None,
-                percent,
-                charging,
-            }))
-        };
         // what the mouse answered on a real dongle
         assert_eq!(rival.read(&[0x49, 0x00, 0x00]), battery(73, false));
         assert_eq!(rival.read(&[0x64, 0x00, 0x01]), battery(100, true));
     }
 
     #[test]
+    fn the_aerox_packs_charging_and_steps_into_one_byte() {
+        let table = Table::builtin();
+        let aerox = table.find(0x1038, 0x1852, Some(3)).unwrap();
+        assert_eq!(aerox.read(&[0xd2, 21]), battery(100, false));
+        assert_eq!(aerox.read(&[0xd2, 0x80 | 11]), battery(50, true));
+        assert_eq!(aerox.read(&[0xd2, 1]), battery(0, false));
+        assert_eq!(aerox.read(&[0xd2, 0xff]), Some(Reading::Offline));
+        assert!(aerox.answers(&[0xd2, 5]) && !aerox.answers(&[0x40, 5]));
+    }
+
+    #[test]
+    fn levels_in_a_range_and_separate_state_bytes() {
+        let table = Table::builtin();
+        let arctis_9 = table.find(0x1038, 0x12c2, Some(0)).unwrap();
+        assert_eq!(arctis_9.read(&at(12, &[(3, 0x64)])), battery(0, false));
+        assert_eq!(arctis_9.read(&at(12, &[(3, 0x9a), (4, 1)])), battery(100, true));
+        assert_eq!(arctis_9.read(&at(12, &[(3, 0x10)])), battery(0, false));
+
+        let nova_5 = table.find(0x1038, 0x2232, Some(3)).unwrap();
+        assert_eq!(nova_5.read(&at(16, &[(0, 0xb0), (3, 64)])), battery(64, false));
+        assert_eq!(
+            nova_5.read(&at(16, &[(0, 0xb0), (3, 64), (4, 1)])),
+            battery(64, true)
+        );
+        assert_eq!(nova_5.read(&at(16, &[(0, 0xb0), (1, 2)])), Some(Reading::Offline));
+
+        let nova_7 = table.find(0x1038, 0x2202, Some(3)).unwrap();
+        assert_eq!(nova_7.read(&at(8, &[(2, 3), (3, 0x02)])), battery(75, true));
+        assert_eq!(nova_7.read(&at(8, &[(2, 3), (3, 0x00)])), Some(Reading::Offline));
+    }
+
+    #[test]
     fn a_broken_table_says_why() {
         assert!(Table::parse("[[device]]\nname = \"x\"").is_err());
         assert!(Table::parse("").unwrap().devices.is_empty());
+        let unknown = "[[device]]\nname = \"x\"\nvendor = 1\nproducts = [1]\nrequest = [1]\nsize = 1\nlevel = { byte = 0, max = 1 }\nstate = { byte = 1 }";
+        assert!(Table::parse(unknown).is_err());
     }
 }
