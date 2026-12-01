@@ -60,13 +60,7 @@ pub fn device_state(peripheral: &Peripheral, batteries: &Batteries) -> State {
 }
 
 pub fn icon_of(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Mouse => "mouse",
-        Kind::Keyboard => "keyboard",
-        Kind::Headset => "headphones",
-        Kind::Controller => "sports_esports",
-        Kind::Other => "devices_other",
-    }
+    kind.icon()
 }
 
 /// Whether the bar shows the device, and in what state.

@@ -3635,6 +3635,13 @@ dependencies = [
 [[package]]
 name = "tau-settings"
 version = "0.1.0"
+dependencies = [
+ "iced",
+ "tau-config",
+ "tau-ipc",
+ "tau-theme",
+ "tau-ui",
+]
 
 [[package]]
 name = "tau-shell"

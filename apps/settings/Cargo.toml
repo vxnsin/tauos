@@ -5,3 +5,8 @@ edition.workspace = true
 description = "Settings"
 
 [dependencies]
+iced.workspace = true
+tau-config = { path = "../../crates/config" }
+tau-ipc = { path = "../../crates/ipc" }
+tau-theme = { path = "../../crates/theme" }
+tau-ui = { path = "../../crates/ui" }
