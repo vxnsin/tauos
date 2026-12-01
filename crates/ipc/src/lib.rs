@@ -15,7 +15,7 @@ mod wire;
 
 pub use client::Client;
 pub use messages::{
-    Battery, BatteryCall, BatteryEvent, CanvasCall, DaemonCall, DaemonEvent, Layout, Part, Peripheral,
+    Battery, BatteryCall, BatteryEvent, CanvasCall, DaemonCall, DaemonEvent, Kind, Layout, Part, Peripheral,
     ShellCall, ShellEvent,
 };
 pub use server::{Connection, Sender, listen};

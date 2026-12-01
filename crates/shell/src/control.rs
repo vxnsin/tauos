@@ -1,16 +1,19 @@
 //! The control center: quick settings in a drawer out of the right edge. Tiles that switch
-//! things, the volume and the brightness.
+//! things, the volume and the brightness, and on a tab of their own the batteries of
+//! headsets, mice and controllers.
 
 use std::path::Path;
 
-use iced::widget::{Row, column, container, row};
+use iced::widget::{Row, column, container, row, text};
 use iced::{Alignment, Fill};
-use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint};
+use tau_config::Batteries;
+use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint, Peripheral};
 use tau_ui::drawer::{Edge, Shape, Slide, drawer};
-use tau_ui::widget::{icon_button, slider, tile};
-use tau_ui::{Element, control, padding};
+use tau_ui::widget::{card, icon_button, slider, tabs, tile};
+use tau_ui::{Element, control, padding, size, style};
 
 use crate::bar::{network_icon, volume_icon};
+use crate::devices;
 use crate::feed::{Network, Status};
 use crate::run::said;
 
@@ -18,6 +21,19 @@ use crate::run::said;
 const WIDTH: f32 = 394.0;
 /// How far below the hole's top corner the drawer starts.
 pub const OFFSET: f32 = 70.0;
+/// The row of tabs, and the room between it and the tab's page.
+const TABS: f32 = 42.0;
+const UNDER_TABS: f32 = 14.0;
+/// The card's heading above the batteries, and the room under it.
+const HEADING: f32 = 18.0;
+const UNDER_HEADING: f32 = 8.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Quick,
+    Devices,
+}
 
 /// Which of the two sliders the pointer has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +44,7 @@ pub enum Slider {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
+    Tab(Tab),
     Wifi,
     Bluetooth,
     GameMode,
@@ -80,6 +97,9 @@ pub struct ControlCenter {
     held: Option<Slider>,
     /// Off for a made-up control center, which must not touch the machine it is shown on.
     real: bool,
+    pub tab: Tab,
+    peripherals: Vec<Peripheral>,
+    batteries: Batteries,
 }
 
 /// The brightness of the first backlight under `root` (`/sys/class/backlight`), 0 to 1.
@@ -127,7 +147,22 @@ impl ControlCenter {
             over: [0.0; 2],
             held: None,
             real: true,
+            tab: Tab::default(),
+            peripherals: Vec::new(),
+            batteries: Batteries::default(),
         }
+    }
+
+    /// With the devices that have a battery, and the limits they are measured against.
+    pub fn with_devices(mut self, peripherals: Vec<Peripheral>, batteries: Batteries) -> ControlCenter {
+        self.peripherals = peripherals;
+        self.batteries = batteries;
+        self
+    }
+
+    /// Takes the bridge's newest list.
+    pub fn follow_devices(&mut self, peripherals: Vec<Peripheral>) {
+        self.peripherals = peripherals;
     }
 
     /// A made-up one, for pictures and tests: it shows what it is given and runs nothing.
@@ -147,6 +182,9 @@ impl ControlCenter {
             over: [0.0; 2],
             held: None,
             real: false,
+            tab: Tab::default(),
+            peripherals: Vec::new(),
+            batteries: Batteries::default(),
         }
     }
 
@@ -164,13 +202,22 @@ impl ControlCenter {
         }
     }
 
-    /// The drawer it lives in: as tall as what this machine has to show.
+    /// The drawer it lives in: as tall as what this machine has to show on the open tab.
     pub fn shape(&self) -> Shape {
-        let tiles = 3.0 * control::ROW + 2.0 * 8.0;
-        let mut height = tiles + 12.0 + control::SLIDER + 16.0 + control::ICON_BUTTON;
-        if self.brightness.is_some() {
-            height += 12.0 + control::SLIDER;
-        }
+        let page = match self.tab {
+            Tab::Quick => {
+                let tiles = 3.0 * control::ROW + 2.0 * 8.0;
+                let mut height = tiles + 12.0 + control::SLIDER + 16.0 + control::ICON_BUTTON;
+                if self.brightness.is_some() {
+                    height += 12.0 + control::SLIDER;
+                }
+                height
+            }
+            Tab::Devices => {
+                2.0 * padding::CARD + HEADING + UNDER_HEADING + devices::height(&self.peripherals)
+            }
+        };
+        let height = TABS + UNDER_TABS + page;
         Shape::new(
             Edge::Right,
             height + 2.0 * padding::DRAWER,
@@ -198,6 +245,7 @@ impl ControlCenter {
 
     pub fn update(&mut self, message: Message) {
         match message {
+            Message::Tab(tab) => self.tab = tab,
             Message::Wifi => {
                 if let Some(on) = self.wifi {
                     self.run("nmcli", &["radio", "wifi", if on { "off" } else { "on" }]);
@@ -251,6 +299,30 @@ impl ControlCenter {
 
     /// The control center, as far out of the edge as `slide` is.
     pub fn view(&self, slide: &Slide) -> Element<'_, Message> {
+        let entries = [
+            (Tab::Quick, "tune", "Quick"),
+            (Tab::Devices, "battery_5_bar", "Devices"),
+        ];
+        let page = match self.tab {
+            Tab::Quick => self.quick(),
+            Tab::Devices => card(
+                column![
+                    container(text("Batteries").size(size::TINY).style(style::text::dim)).height(HEADING),
+                    devices::rows(&self.peripherals, &self.batteries),
+                ]
+                .spacing(UNDER_HEADING),
+            )
+            .into(),
+        };
+        let pane = column![
+            container(tabs(&entries, self.tab, false, Message::Tab)).center_x(Fill),
+            page,
+        ]
+        .spacing(UNDER_TABS);
+        drawer(self.shape().sliding(slide), pane)
+    }
+
+    fn quick(&self) -> Element<'_, Message> {
         let status = &self.status;
         let online = status.network != Network::None;
         let network = match (status.network, self.wifi) {
@@ -346,8 +418,8 @@ impl ControlCenter {
         let apps = ["lock", "wallpaper", "keyboard", "monitoring", "settings"]
             .into_iter()
             .map(|name| container(icon_button(name, false)).center_x(Fill).into());
-        pane = pane.push(container(Row::with_children(apps).spacing(8)).padding(iced::Padding::ZERO.top(4)));
-        drawer(self.shape().sliding(slide), pane)
+        pane.push(container(Row::with_children(apps).spacing(8)).padding(iced::Padding::ZERO.top(4)))
+            .into()
     }
 }
 
@@ -412,6 +484,25 @@ mod tests {
         center.brightness = Some(0.5);
         assert_eq!(center.shape().along, without + 60.0);
         assert_eq!(center.shape().across, 430.0);
+
+        // the devices tab is as tall as its rows, whatever the quick one needs
+        center.update(Message::Tab(Tab::Devices));
+        let empty = center.shape().along;
+        let mouse = Peripheral {
+            id: "1038:1872".into(),
+            name: "Rival 3 Wireless".into(),
+            kind: tau_ipc::Kind::Mouse,
+            batteries: vec![tau_ipc::Battery {
+                label: None,
+                percent: 73,
+                charging: false,
+            }],
+        };
+        center.follow_devices(vec![mouse.clone(), mouse]);
+        assert_eq!(
+            center.shape().along,
+            empty - devices::EMPTY + 2.0 * devices::ROW + devices::GAP
+        );
 
         center.update(Message::Wifi);
         center.update(Message::Bluetooth);

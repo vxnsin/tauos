@@ -4,6 +4,8 @@ use zbus::blocking::Connection;
 use zbus::blocking::fdo::ObjectManagerProxy;
 use zbus::zvariant::OwnedValue;
 
+use tau_ipc::Kind;
+
 use crate::Bluetooth;
 
 /// The connected Bluetooth devices that tell BlueZ their battery: headphones, and mice and
@@ -30,15 +32,30 @@ pub fn read() -> Result<Vec<Bluetooth>, String> {
                 return None;
             }
             let address = get::<String>(device, "Address")?;
+            let name = get::<String>(device, "Alias")
+                .or_else(|| get(device, "Name"))
+                .unwrap_or_else(|| address.clone());
             Some(Bluetooth {
-                name: get::<String>(device, "Alias")
-                    .or_else(|| get(device, "Name"))
-                    .unwrap_or_else(|| address.clone()),
+                kind: get::<String>(device, "Icon")
+                    .and_then(|icon| kind_of_icon(&icon))
+                    .unwrap_or_else(|| Kind::guess(&name)),
+                name,
                 address,
                 percent: get::<u8>(battery, "Percentage")?.min(100),
             })
         })
         .collect())
+}
+
+/// The kind from the freedesktop icon name BlueZ gives a device.
+pub fn kind_of_icon(icon: &str) -> Option<Kind> {
+    Some(match icon {
+        "audio-headset" | "audio-headphones" => Kind::Headset,
+        "input-mouse" => Kind::Mouse,
+        "input-keyboard" => Kind::Keyboard,
+        "input-gaming" => Kind::Controller,
+        _ => return None,
+    })
 }
 
 fn get<T: TryFrom<OwnedValue>>(properties: &HashMap<String, OwnedValue>, key: &str) -> Option<T> {

@@ -4,7 +4,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use tau_ipc::Peripheral;
+use tau_ipc::{Kind, Peripheral};
 
 use crate::table::{Entry, Reading, Table};
 
@@ -36,6 +36,7 @@ pub fn read_hidraw(root: &Path, table: &Table) -> (Vec<Peripheral>, Vec<String>)
             Ok(Some(Reading::Batteries(batteries))) => found.push(Peripheral {
                 id,
                 name: entry.name.clone(),
+                kind: Kind::guess(&entry.name),
                 batteries,
             }),
             Ok(Some(Reading::Offline)) => {}

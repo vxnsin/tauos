@@ -7,6 +7,7 @@ pub mod bus;
 pub mod calendar;
 pub mod control;
 pub mod dashboard;
+pub mod devices;
 pub mod feed;
 pub mod frame;
 pub mod hotkeys;

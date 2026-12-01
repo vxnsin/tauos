@@ -46,6 +46,77 @@ pub struct Settings {
     pub fonts: Fonts,
     pub game_mode: GameMode,
     pub weather: Weather,
+    pub batteries: Batteries,
+}
+
+/// When the batteries of headsets, mice and controllers warn, and how the bar shows them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Batteries {
+    /// A notification that goes away by itself, at this percent and below.
+    pub warn: u8,
+    /// One that stays until it is closed.
+    pub critical: u8,
+    /// A notification when a device or a spare battery is full.
+    pub full: bool,
+    pub bar: BatteryBar,
+    /// Limits of a device's own, by its id like `1038:1872` or `bt:38:18:4c:aa:bb:cc`.
+    pub devices: std::collections::BTreeMap<String, DeviceBattery>,
+}
+
+/// When the bar shows a device next to network and sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BatteryBar {
+    Always,
+    #[default]
+    Low,
+    Never,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct DeviceBattery {
+    pub warn: Option<u8>,
+    pub critical: Option<u8>,
+    /// No notifications from it, and not in the bar.
+    pub quiet: bool,
+}
+
+/// What the limits are for one device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub warn: u8,
+    pub critical: u8,
+    pub quiet: bool,
+}
+
+impl Batteries {
+    pub fn limits(&self, id: &str) -> Limits {
+        let own = self.devices.get(id);
+        let warn = own.and_then(|own| own.warn).unwrap_or(self.warn);
+        Limits {
+            warn,
+            // critical is never above warn, or the warning would never come
+            critical: own
+                .and_then(|own| own.critical)
+                .unwrap_or(self.critical)
+                .min(warn),
+            quiet: own.is_some_and(|own| own.quiet),
+        }
+    }
+}
+
+impl Default for Batteries {
+    fn default() -> Batteries {
+        Batteries {
+            warn: 20,
+            critical: 5,
+            full: true,
+            bar: BatteryBar::default(),
+            devices: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 /// The weather on the dashboard. It comes from wttr.in, which sees the address the
@@ -98,6 +169,7 @@ impl Default for Settings {
             fonts: Fonts::default(),
             game_mode: GameMode::default(),
             weather: Weather::default(),
+            batteries: Batteries::default(),
         }
     }
 }
@@ -247,6 +319,36 @@ mod tests {
         assert_eq!(settings.theme, "nebula");
         assert_eq!(settings.layout, Layout::Tile);
         assert!(settings.game_mode.auto);
+    }
+
+    #[test]
+    fn battery_limits_of_their_own_and_the_rest_from_the_defaults() {
+        let settings = Settings::parse(
+            "[batteries]\nwarn = 25\nbar = \"always\"\n\n[batteries.devices.\"1038:12e0\"]\nwarn = 30\ncritical = 40\n\n[batteries.devices.\"bt:aa\"]\nquiet = true\n",
+        )
+        .unwrap();
+        let batteries = &settings.batteries;
+        assert_eq!(batteries.bar, BatteryBar::Always);
+        assert!(batteries.full);
+        assert_eq!(
+            batteries.limits("1038:12e0"),
+            Limits {
+                warn: 30,
+                critical: 30,
+                quiet: false
+            },
+            "critical above warn is warn"
+        );
+        assert_eq!(
+            batteries.limits("bt:aa"),
+            Limits {
+                warn: 25,
+                critical: 5,
+                quiet: true
+            }
+        );
+        assert_eq!(batteries.limits("nothing").warn, 25);
+        assert_eq!(Settings::default().batteries.limits("x").warn, 20);
     }
 
     #[test]

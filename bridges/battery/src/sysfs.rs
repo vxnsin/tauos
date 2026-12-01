@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use tau_ipc::{Battery, Peripheral};
+use tau_ipc::{Battery, Kind, Peripheral};
 
 use crate::hidraw::hid_ids_in;
 
@@ -50,6 +50,7 @@ pub fn read_power_supplies(root: &Path) -> Vec<Peripheral> {
                 .unwrap_or(kernel_name);
             Some(Peripheral {
                 id,
+                kind: Kind::guess(&name),
                 name,
                 batteries: vec![Battery {
                     label: None,
@@ -173,6 +174,7 @@ mod tests {
                 Peripheral {
                     id: "2dc8:3106".into(),
                     name: "8BitDo Pro 2".into(),
+                    kind: Kind::Controller,
                     batteries: vec![Battery {
                         label: None,
                         percent: 90,
@@ -182,6 +184,7 @@ mod tests {
                 Peripheral {
                     id: "054c:0ce6".into(),
                     name: "DualSense".into(),
+                    kind: Kind::Controller,
                     batteries: vec![Battery {
                         label: None,
                         percent: 20,
@@ -191,6 +194,7 @@ mod tests {
                 Peripheral {
                     id: "hidpp_battery_0".into(),
                     name: "Logitech G502 X".into(),
+                    kind: Kind::Mouse,
                     batteries: vec![Battery {
                         label: None,
                         percent: 64,

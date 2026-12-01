@@ -141,8 +141,56 @@ pub struct Peripheral {
     /// `vendor:product` in hex when known, else the kernel's name for it.
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub kind: Kind,
     /// More than one where a device has several, like a headset and the spare in its base.
     pub batteries: Vec<Battery>,
+}
+
+/// What sort of device it is, for the icon it gets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    #[default]
+    Other,
+    Mouse,
+    Keyboard,
+    Headset,
+    Controller,
+}
+
+impl Kind {
+    /// A guess from the name, for a device that says nothing else about itself.
+    pub fn guess(name: &str) -> Kind {
+        let name = name.to_lowercase();
+        let any = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if any(&[
+            "controller",
+            "dualsense",
+            "dualshock",
+            "joy-con",
+            "gamepad",
+            "8bitdo",
+        ]) {
+            Kind::Controller
+        } else if any(&["keyboard", "keys"]) {
+            Kind::Keyboard
+        } else if any(&["mouse", "rival", "aerox", "prime", "g502", "mx master", "viper"]) {
+            Kind::Mouse
+        } else if any(&[
+            "headset",
+            "headphone",
+            "arctis",
+            "cloud",
+            "wh-1000",
+            "buds",
+            "airpods",
+        ]) {
+            Kind::Headset
+        } else {
+            Kind::Other
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,13 +251,14 @@ mod tests {
             json(&BatteryEvent::Changed(vec![Peripheral {
                 id: "1038:12e0".into(),
                 name: "Arctis Nova Pro Wireless".into(),
+                kind: Kind::Headset,
                 batteries: vec![Battery {
                     label: None,
                     percent: 75,
                     charging: false
                 }],
             }])),
-            r#"{"changed":[{"id":"1038:12e0","name":"Arctis Nova Pro Wireless","batteries":[{"label":null,"percent":75,"charging":false}]}]}"#
+            r#"{"changed":[{"id":"1038:12e0","name":"Arctis Nova Pro Wireless","kind":"headset","batteries":[{"label":null,"percent":75,"charging":false}]}]}"#
         );
     }
 
@@ -224,5 +273,18 @@ mod tests {
             assert_eq!(Layout::from_name(layout.name()), Some(layout));
         }
         assert_eq!(Part::from_name("nope"), None);
+    }
+
+    #[test]
+    fn kinds_from_names_and_an_old_bridge_without_one() {
+        assert_eq!(Kind::guess("DualSense"), Kind::Controller);
+        assert_eq!(Kind::guess("8BitDo Ultimate 2 Wireless"), Kind::Controller);
+        assert_eq!(Kind::guess("MX Keys"), Kind::Keyboard);
+        assert_eq!(Kind::guess("Rival 3 Wireless"), Kind::Mouse);
+        assert_eq!(Kind::guess("Arctis Nova Pro Wireless"), Kind::Headset);
+        assert_eq!(Kind::guess("HyperX Cloud II Wireless"), Kind::Headset);
+        assert_eq!(Kind::guess("Pixel Watch"), Kind::Other);
+        let old: Peripheral = serde_json::from_str(r#"{"id":"x","name":"y","batteries":[]}"#).unwrap();
+        assert_eq!(old.kind, Kind::Other);
     }
 }
