@@ -477,6 +477,12 @@ impl App {
         }
     }
 
+    /// Whether a GoXLR is plugged in. Its utility makes Game, Chat, Music and System
+    /// itself, so the virtual channels are not for this machine.
+    pub fn has_goxlr(&self) -> bool {
+        self.system.devices.iter().any(|device| device.is_goxlr())
+    }
+
     /// Picks a profile's programs, or takes back those no other picked profile has.
     pub fn toggle_profile(&mut self, id: &str) {
         let Some(profile) = crate::catalog::profile(id) else {
@@ -637,6 +643,8 @@ impl App {
             Message::Games(on) => self.answers.games = on,
             Message::Terminal(id) => self.answers.terminal = id.to_string(),
             Message::Browser(id) => self.answers.browser = id.to_string(),
+            // a GoXLR brings its own channels
+            Message::Program("channels") if self.has_goxlr() => {}
             Message::Program(id) => {
                 let programs = &mut self.answers.programs;
                 match programs.iter().position(|taken| taken == id) {
@@ -1103,6 +1111,24 @@ mod tests {
         assert_eq!(app.page, Page::Summary);
         typed(&mut app, [Message::Install]);
         assert_eq!(app.page, Page::Install);
+    }
+
+    #[test]
+    fn the_virtual_channels_are_not_for_a_goxlr() {
+        let mut without = app();
+        without.system.devices.retain(|device| !device.is_goxlr());
+        typed(&mut without, [Message::Program("channels")]);
+        assert!(without.answers.programs.iter().any(|id| id == "channels"));
+
+        let mut with = app();
+        with.system.devices.push(tau_hardware::Device::GoXlrMini);
+        typed(&mut with, [Message::Program("channels")]);
+        assert!(with.has_goxlr());
+        assert!(!with.answers.programs.iter().any(|id| id == "channels"));
+        assert_eq!(
+            crate::catalog::extra("channels").map(|program| program.packages),
+            Some(&["tau-channels"][..])
+        );
     }
 
     #[test]

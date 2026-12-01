@@ -225,6 +225,7 @@ mod tests {
                 "proton-ge-custom",
                 "spicetify-cli",
                 "tau",
+                "tau-channels",
                 "tauos-base",
                 "tauos-gaming",
                 "ttf-rubik",
