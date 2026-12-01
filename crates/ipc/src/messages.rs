@@ -160,6 +160,17 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The Material Symbols icon it is shown with.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Kind::Mouse => "mouse",
+            Kind::Keyboard => "keyboard",
+            Kind::Headset => "headphones",
+            Kind::Controller => "sports_esports",
+            Kind::Other => "devices_other",
+        }
+    }
+
     /// A guess from the name, for a device that says nothing else about itself.
     pub fn guess(name: &str) -> Kind {
         let name = name.to_lowercase();

@@ -1037,6 +1037,13 @@ mod surfaces {
                     }
                     Task::none()
                 }
+                // the settings open in a window of their own, and the drawer goes back in
+                Message::Control(control::Message::Settings) if self.out == Some(Panel::Control) => {
+                    if let Some(center) = &mut self.control {
+                        center.update(control::Message::Settings);
+                    }
+                    self.close()
+                }
                 // a drawer on its way back in no longer listens
                 Message::Control(message) if self.out == Some(Panel::Control) => {
                     let Some(center) = &mut self.control else {

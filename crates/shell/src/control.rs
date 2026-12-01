@@ -81,6 +81,8 @@ pub enum Message {
     PlayingMute(u32),
     /// The mute button of a virtual channel, by its place among them.
     ChannelMute(usize),
+    /// Opens the settings, on its devices page.
+    Settings,
     /// What plays where, as PipeWire says it now.
     Sound(Sound),
     /// What the other programs said about this machine.
@@ -427,6 +429,7 @@ impl ControlCenter {
     pub fn update(&mut self, message: Message) {
         match message {
             Message::Tab(tab) => self.tab = tab,
+            Message::Settings => self.run("tau-settings", &[]),
             Message::Wifi => {
                 if let Some(on) = self.wifi {
                     self.run("nmcli", &["radio", "wifi", if on { "off" } else { "on" }]);
@@ -567,7 +570,14 @@ impl ControlCenter {
             Tab::Mixer => self.mixer(),
             Tab::Devices => card(
                 column![
-                    container(text("Batteries").size(size::TINY).style(style::text::dim)).height(HEADING),
+                    row![
+                        container(text("Batteries").size(size::TINY).style(style::text::dim)).width(Fill),
+                        button(text("Limits").size(size::TINY).style(style::text::primary))
+                            .padding(0)
+                            .style(style::button::text)
+                            .on_press(Message::Settings),
+                    ]
+                    .height(HEADING),
                     devices::rows(&self.peripherals, &self.batteries),
                 ]
                 .spacing(UNDER_HEADING),
@@ -865,10 +875,14 @@ impl ControlCenter {
                 Message::Release,
             ));
         }
-        // lock, wallpapers, keyboard, performance, settings: none of them is built yet
+        // lock, wallpapers, keyboard and performance are not built yet; settings is
         let apps = ["lock", "wallpaper", "keyboard", "monitoring", "settings"]
             .into_iter()
-            .map(|name| container(icon_button(name, false)).center_x(Fill).into());
+            .map(|name| {
+                let button = icon_button(name, false)
+                    .on_press_maybe((name == "settings").then_some(Message::Settings));
+                container(button).center_x(Fill).into()
+            });
         pane.push(container(Row::with_children(apps).spacing(8)).padding(iced::Padding::ZERO.top(4)))
             .into()
     }

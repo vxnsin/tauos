@@ -233,21 +233,7 @@ impl Settings {
     /// Changes one key in the file and leaves the rest of it, comments included, as it is.
     /// `key` is dotted for a key in a table: `game-mode.auto`. The file is made if needed.
     pub fn set(path: &Path, key: &str, value: impl Into<toml_edit::Value>) -> Result<(), Error> {
-        let io = |source| Error::Io {
-            path: path.to_path_buf(),
-            source,
-        };
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(err) => return Err(io(err)),
-        };
-        let mut doc: toml_edit::DocumentMut =
-            text.parse().map_err(|err: toml_edit::TomlError| Error::Parse {
-                path: path.to_path_buf(),
-                message: err.message().to_string(),
-            })?;
-
+        let mut doc = document(path)?;
         let mut parts: Vec<&str> = key.split('.').collect();
         let last = parts.pop().unwrap_or(key);
         let mut table = doc.as_table_mut();
@@ -266,20 +252,67 @@ impl Settings {
             *value.decor_mut() = old.decor().clone();
         }
         table[last] = toml_edit::Item::Value(value);
-
-        // the result must still be settings: a wrong type is caught before it is written
-        Settings::parse(&doc.to_string()).map_err(|err| Error::Parse {
-            path: path.to_path_buf(),
-            message: err.message().to_string(),
-        })?;
-
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(io)?;
-        }
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, doc.to_string()).map_err(io)?;
-        std::fs::rename(&tmp, path).map_err(io)
+        write(path, &doc)
     }
+
+    /// Puts `batteries` in the file as its whole `[batteries]` table, so a device that
+    /// lost its limits of its own is gone from it. The rest of the file stays as it is.
+    pub fn set_batteries(path: &Path, batteries: &Batteries) -> Result<(), Error> {
+        let text = toml::to_string(batteries).map_err(|err| Error::Parse {
+            path: path.to_path_buf(),
+            message: err.to_string(),
+        })?;
+        let mut table = parse_document(path, &text)?.as_table().clone();
+        // no empty [batteries.devices] while no device has limits of its own
+        if batteries.devices.is_empty() {
+            table.remove("devices");
+        } else if let Some(devices) = table.get_mut("devices").and_then(|item| item.as_table_mut()) {
+            devices.set_implicit(true);
+        }
+        let mut doc = document(path)?;
+        doc["batteries"] = toml_edit::Item::Table(table);
+        write(path, &doc)
+    }
+}
+
+fn parse_document(path: &Path, text: &str) -> Result<toml_edit::DocumentMut, Error> {
+    text.parse().map_err(|err: toml_edit::TomlError| Error::Parse {
+        path: path.to_path_buf(),
+        message: err.message().to_string(),
+    })
+}
+
+/// The file as a document to change, empty where there is no file yet.
+fn document(path: &Path) -> Result<toml_edit::DocumentMut, Error> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(source) => {
+            return Err(Error::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    parse_document(path, &text)
+}
+
+/// Writes the document, if it is still settings: a wrong type is caught before.
+fn write(path: &Path, doc: &toml_edit::DocumentMut) -> Result<(), Error> {
+    Settings::parse(&doc.to_string()).map_err(|err| Error::Parse {
+        path: path.to_path_buf(),
+        message: err.message().to_string(),
+    })?;
+    let io = |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, doc.to_string()).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(io)
 }
 
 #[cfg(test)]
@@ -319,6 +352,46 @@ mod tests {
         assert_eq!(settings.theme, "nebula");
         assert_eq!(settings.layout, Layout::Tile);
         assert!(settings.game_mode.auto);
+    }
+
+    #[test]
+    fn the_batteries_are_written_whole_and_the_rest_stays() {
+        let path = temp("batteries");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "# mine\ntheme = \"sakura\"\n\n[batteries]\nwarn = 20\n\n[batteries.devices.\"1038:12e0\"]\nwarn = 30\n",
+        )
+        .unwrap();
+        let mut batteries = Settings::load(&path).unwrap().batteries;
+        batteries.warn = 25;
+        batteries.bar = BatteryBar::Never;
+        batteries.devices.remove("1038:12e0");
+        batteries.devices.insert(
+            "bt:aa:bb".into(),
+            DeviceBattery {
+                quiet: true,
+                ..DeviceBattery::default()
+            },
+        );
+        Settings::set_batteries(&path, &batteries).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# mine\ntheme = \"sakura\""), "{text}");
+        assert!(!text.contains("1038:12e0"), "{text}");
+        let settings = Settings::load(&path).unwrap();
+        assert_eq!(settings.theme, "sakura");
+        assert_eq!(settings.batteries, batteries);
+
+        batteries.devices.clear();
+        Settings::set_batteries(&path, &batteries).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("devices"), "no empty table: {text}");
+        assert_eq!(Settings::load(&path).unwrap().batteries, batteries);
+
+        let fresh = temp("batteries-fresh");
+        let _ = std::fs::remove_file(&fresh);
+        Settings::set_batteries(&fresh, &Batteries::default()).unwrap();
+        assert_eq!(Settings::load(&fresh).unwrap().batteries, Batteries::default());
     }
 
     #[test]
