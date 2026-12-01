@@ -242,6 +242,12 @@ pub const GROUPS: &[Group] = &[
                 &["goxlr-utility"],
             ),
             program(
+                "channels",
+                "Virtual channels",
+                "Game, Chat, Music and System as outputs of their own, each with its own volume in the control center. A GoXLR has them already.",
+                &["tau-channels"],
+            ),
+            program(
                 "openrgb",
                 "OpenRGB",
                 "The lights of keyboards, mice, fans and memory.",

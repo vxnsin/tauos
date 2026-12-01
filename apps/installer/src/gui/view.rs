@@ -972,7 +972,7 @@ fn tile<'a>(
     about: &str,
     taken: bool,
     badge: Option<String>,
-    message: Message,
+    message: Option<Message>,
 ) -> Element<'a, Message> {
     let body = column![
         program_icon(app, id, name, 44.0),
@@ -982,7 +982,7 @@ fn tile<'a>(
     .spacing(8)
     .align_x(Alignment::Center)
     .width(Fill);
-    let picked = choice(taken, body).padding([14, 6]).on_press(message);
+    let picked = choice(taken, body).padding([14, 6]).on_press_maybe(message);
     if about.is_empty() {
         return picked.into();
     }
@@ -1000,9 +1000,15 @@ fn program_tile<'a>(
     taken: bool,
     message: Message,
 ) -> Element<'a, Message> {
-    let badge = catalog::MODDED
-        .contains(&program.id)
-        .then(|| "Modded".to_string());
+    // the virtual channels are what a GoXLR's utility makes already
+    let locked = program.id == "channels" && app.has_goxlr();
+    let badge = if locked {
+        Some("GoXLR has them".to_string())
+    } else {
+        catalog::MODDED
+            .contains(&program.id)
+            .then(|| "Modded".to_string())
+    };
     tile(
         app,
         program.id,
@@ -1010,7 +1016,7 @@ fn program_tile<'a>(
         program.about,
         taken,
         badge,
-        message,
+        (!locked).then_some(message),
     )
 }
 
@@ -1087,7 +1093,7 @@ fn programs(app: &App) -> Element<'_, Message> {
                 "I install one myself.",
                 answers.browser == catalog::NO_BROWSER,
                 None,
-                Message::Browser(catalog::NO_BROWSER),
+                Some(Message::Browser(catalog::NO_BROWSER)),
             )))
             .collect();
         let terminals = catalog::TERMINALS
@@ -1159,7 +1165,17 @@ fn programs(app: &App) -> Element<'_, Message> {
     let by_name: Vec<Element<'_, Message>> = answers
         .packages
         .iter()
-        .map(|name| tile(app, name, name, "", true, None, Message::Package(name.clone())))
+        .map(|name| {
+            tile(
+                app,
+                name,
+                name,
+                "",
+                true,
+                None,
+                Some(Message::Package(name.clone())),
+            )
+        })
         .collect();
     if !by_name.is_empty() {
         page = page.push(hint("Your own picks")).push(grid(by_name, TILES));
@@ -1270,7 +1286,7 @@ fn store(app: &App) -> Element<'_, Message> {
                 &found.about,
                 taken,
                 Some(found.repo.clone()),
-                Message::Package(found.name.clone()),
+                Some(Message::Package(found.name.clone())),
             )
         })
         .collect();

@@ -1,0 +1,46 @@
+# Maintainer: vxnsin <vxnsin@icloud.com>
+pkgname=tau-channels
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="TauOS: Game, Chat, Music and System as sound outputs of their own, each with its own volume"
+arch=(any)
+url="https://github.com/vxnsin/tauos"
+license=(LicenseRef-undecided)
+depends=(pipewire wireplumber)
+
+package() {
+  # Each channel is a sink of its own that passes on to whatever the default output is,
+  # so an app can be put on one and every channel has a volume. A GoXLR makes its own.
+  install -Dm0644 /dev/stdin "$pkgdir/usr/share/pipewire/pipewire.conf.d/60-tau-channels.conf" <<'EOF'
+context.modules = [
+    { name = libpipewire-module-loopback
+      args = {
+          node.description = "Game"
+          capture.props = { node.name = "tau.channel.game" media.class = "Audio/Sink" audio.position = [ FL FR ] }
+          playback.props = { node.name = "tau.channel.game.out" node.passive = true audio.position = [ FL FR ] }
+      }
+    }
+    { name = libpipewire-module-loopback
+      args = {
+          node.description = "Chat"
+          capture.props = { node.name = "tau.channel.chat" media.class = "Audio/Sink" audio.position = [ FL FR ] }
+          playback.props = { node.name = "tau.channel.chat.out" node.passive = true audio.position = [ FL FR ] }
+      }
+    }
+    { name = libpipewire-module-loopback
+      args = {
+          node.description = "Music"
+          capture.props = { node.name = "tau.channel.music" media.class = "Audio/Sink" audio.position = [ FL FR ] }
+          playback.props = { node.name = "tau.channel.music.out" node.passive = true audio.position = [ FL FR ] }
+      }
+    }
+    { name = libpipewire-module-loopback
+      args = {
+          node.description = "System"
+          capture.props = { node.name = "tau.channel.system" media.class = "Audio/Sink" audio.position = [ FL FR ] }
+          playback.props = { node.name = "tau.channel.system.out" node.passive = true audio.position = [ FL FR ] }
+      }
+    }
+]
+EOF
+}
