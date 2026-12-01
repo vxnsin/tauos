@@ -33,10 +33,10 @@ pub fn read_hidraw(root: &Path, table: &Table) -> (Vec<Peripheral>, Vec<String>)
             continue;
         }
         match ask(&node.dev, entry) {
-            Ok(Some(Reading::Battery(battery))) => found.push(Peripheral {
+            Ok(Some(Reading::Batteries(batteries))) => found.push(Peripheral {
                 id,
                 name: entry.name.clone(),
-                batteries: vec![battery],
+                batteries,
             }),
             Ok(Some(Reading::Offline)) => {}
             Ok(None) => problems.push(format!("{}: answer too short", node.dev.display())),

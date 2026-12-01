@@ -25,6 +25,8 @@ pub struct Entry {
     pub level: Level,
     pub offline: Option<Flag>,
     pub charging: Option<Flag>,
+    /// A second battery charging in the base, empty at nothing and charged at `max`.
+    pub spare: Option<Level>,
 }
 
 /// Where the level is: `byte` masked with `mask`, `min` empty and `max` full.
@@ -55,6 +57,18 @@ fn every_bit() -> u8 {
     0xff
 }
 
+impl Level {
+    fn raw(&self, answer: &[u8]) -> Option<u8> {
+        Some(answer.get(self.byte)? & self.mask)
+    }
+
+    fn percent(&self, raw: u8) -> u8 {
+        let raw = raw.clamp(self.min, self.max.max(self.min));
+        let span = u32::from(self.max.saturating_sub(self.min).max(1));
+        (u32::from(raw - self.min) * 100 / span).min(100) as u8
+    }
+}
+
 impl Flag {
     fn set(&self, answer: &[u8]) -> Option<bool> {
         let value = answer.get(self.byte)? & self.mask;
@@ -70,7 +84,8 @@ impl Flag {
 pub enum Reading {
     /// The receiver answered, the device itself is off or out of reach.
     Offline,
-    Battery(Battery),
+    /// The device's battery first, then a spare where it has one.
+    Batteries(Vec<Battery>),
 }
 
 impl Table {
@@ -105,24 +120,38 @@ impl Entry {
 
     /// What an answer says, or `None` when it is too short to say it.
     pub fn read(&self, answer: &[u8]) -> Option<Reading> {
+        let spare = match &self.spare {
+            Some(level) => {
+                let raw = level.raw(answer)?;
+                // nothing in the slot reads as empty; it charges until it is full
+                (raw > 0).then(|| Battery {
+                    label: Some("Spare".to_string()),
+                    percent: level.percent(raw),
+                    charging: raw < level.max,
+                })
+            }
+            None => None,
+        };
         if let Some(offline) = &self.offline
             && offline.set(answer)?
         {
-            return Some(Reading::Offline);
+            // the base still knows the spare while the headset is off
+            return Some(match spare {
+                Some(spare) => Reading::Batteries(vec![spare]),
+                None => Reading::Offline,
+            });
         }
         let charging = match &self.charging {
             Some(flag) => flag.set(answer)?,
             None => false,
         };
-        let Level { byte, min, max, mask } = self.level;
-        let raw = (*answer.get(byte)? & mask).clamp(min, max.max(min));
-        let span = u32::from(max.saturating_sub(min).max(1));
-        let percent = u32::from(raw - min) * 100 / span;
-        Some(Reading::Battery(Battery {
-            label: None,
-            percent: percent.min(100) as u8,
+        let mut batteries = vec![Battery {
+            label: spare.as_ref().map(|_| "Headset".to_string()),
+            percent: self.level.percent(self.level.raw(answer)?),
             charging,
-        }))
+        }];
+        batteries.extend(spare);
+        Some(Reading::Batteries(batteries))
     }
 }
 
@@ -131,11 +160,60 @@ mod tests {
     use super::*;
 
     fn battery(percent: u8, charging: bool) -> Option<Reading> {
-        Some(Reading::Battery(Battery {
+        Some(Reading::Batteries(vec![Battery {
             label: None,
             percent,
             charging,
-        }))
+        }]))
+    }
+
+    fn labelled(label: &str, percent: u8, charging: bool) -> Battery {
+        Battery {
+            label: Some(label.into()),
+            percent,
+            charging,
+        }
+    }
+
+    #[test]
+    fn the_nova_pro_base_reports_the_spare_in_its_slot() {
+        let table = Table::builtin();
+        let nova = table.find(0x1038, 0x12e0, Some(4)).unwrap();
+        // what a real base station answered: headset at step 3, spare full, on battery
+        let live = [
+            0x06, 0xb0, 0x00, 0x00, 0x01, 0x00, 0x03, 0x08, 0x08, 0x01, 0x02, 0x0a, 0x05, 0x00, 0x08, 0x08,
+        ];
+        assert_eq!(
+            nova.read(&live),
+            Some(Reading::Batteries(vec![
+                labelled("Headset", 37, false),
+                labelled("Spare", 100, false),
+            ]))
+        );
+        let charging_spare = at(128, &[(6, 8), (7, 4), (15, 0x02)]);
+        assert_eq!(
+            nova.read(&charging_spare),
+            Some(Reading::Batteries(vec![
+                labelled("Headset", 100, true),
+                labelled("Spare", 50, true),
+            ]))
+        );
+        // headset off, the spare still in the base
+        assert_eq!(
+            nova.read(&at(128, &[(7, 6), (15, 0x01)])),
+            Some(Reading::Batteries(vec![labelled("Spare", 75, true)]))
+        );
+        // an empty slot is no spare
+        assert_eq!(nova.read(&at(128, &[(6, 4), (15, 0x08)])), battery(50, false));
+
+        let elite = table.find(0x1038, 0x2244, Some(3)).unwrap();
+        assert_eq!(
+            elite.read(&at(64, &[(0, 1), (1, 0xb0), (6, 81), (7, 100), (15, 0x08)])),
+            Some(Reading::Batteries(vec![
+                labelled("Headset", 81, false),
+                labelled("Spare", 100, false),
+            ]))
+        );
     }
 
     fn at(len: usize, bytes: &[(usize, u8)]) -> Vec<u8> {
