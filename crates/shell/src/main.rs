@@ -1232,6 +1232,13 @@ mod surfaces {
                             escape,
                             dashboard.subscription().map(Message::Dashboard),
                         ]),
+                        // what plays where, only while the control center is out
+                        (Panel::Control, _) => iced::Subscription::batch([
+                            bar,
+                            escape,
+                            iced::Subscription::run(tau_shell::sound::watch)
+                                .map(|sound| Message::Control(control::Message::Sound(sound))),
+                        ]),
                         _ => iced::Subscription::batch([bar, escape]),
                     }
                 }

@@ -241,6 +241,44 @@ pub fn slider<'a, Message: Clone + 'a>(
         .into()
 }
 
+/// A thin slider for one volume among many: a line filled as far as `value`, in a row as
+/// tall as a chip so it is easy to hit.
+pub fn thin_slider<'a, Message: Clone + 'a>(
+    value: f32,
+    width: f32,
+    over: impl Fn(f32) -> Message + 'a,
+    pressed: Message,
+    released: Message,
+) -> Element<'a, Message> {
+    let height = control::SLIDER_THIN;
+    let filled = (value.clamp(0.0, 1.0) * width).max(height);
+    let round = |fill: fn(&Look) -> iced::Color| {
+        move |look: &Look| container::Style {
+            background: Some(fill(look).into()),
+            border: iced::Border {
+                radius: radius::FULL.into(),
+                ..iced::Border::default()
+            },
+            ..container::Style::default()
+        }
+    };
+    let track = container(
+        container(iced::widget::space())
+            .width(filled)
+            .height(height)
+            .style(round(|look| look.primary)),
+    )
+    .width(width)
+    .height(height)
+    .style(round(|look| look.high));
+    iced::widget::mouse_area(container(track).center_y(control::CHIP_COMPACT).width(width))
+        .on_move(move |point| over((point.x / width).clamp(0.0, 1.0)))
+        .on_press(pressed)
+        .on_release(released.clone())
+        .on_exit(released)
+        .into()
+}
+
 /// The name of a menu, above its rows.
 pub fn menu_title<'a, Message: 'a>(title: impl text::IntoFragment<'a>) -> Container<'a, Message, Look> {
     container(text(title).size(size::TINY).style(style::text::dim))

@@ -1,23 +1,37 @@
 //! The control center: quick settings in a drawer out of the right edge. Tiles that switch
-//! things, the volume and the brightness, and on a tab of their own the batteries of
-//! headsets, mice and controllers.
+//! things, the volume and the brightness; on tabs of their own every app that plays
+//! sound, and the batteries of headsets, mice and controllers.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Row, column, container, row, text};
+use iced::widget::{Column, Row, button, column, container, row, scrollable, text};
 use iced::{Alignment, Fill};
 use tau_config::Batteries;
 use tau_ipc::{Client, DaemonCall, DaemonEvent, Endpoint, GoxlrCall, GoxlrEvent, Mixer, Peripheral};
 use tau_ui::drawer::{Edge, Shape, Slide, drawer};
-use tau_ui::widget::{card, icon_button, slider, tabs, tile};
-use tau_ui::{Element, control, padding, size, style};
+use tau_ui::widget::{app_tile, card, hint, icon, icon_button, slider, tabs, thin_slider, tile};
+use tau_ui::{Element, control, icon_size, padding, size, style};
 
 use crate::bar::{network_icon, volume_icon};
 use crate::devices;
 use crate::feed::{Network, Status};
 use crate::goxlr;
 use crate::run::said;
+use crate::sound::{self, Routing, Sound};
+
+/// One app's card in the mixer, the room between two, and how many show before the list
+/// scrolls.
+const PLAYING: f32 = 70.0;
+const BETWEEN: f32 = 8.0;
+const SHOWN: usize = 4;
+/// The line above the apps and the one under them.
+const HINT: f32 = 20.0;
+const FOOT: f32 = 18.0;
+/// What stands in for the apps while nothing plays.
+const QUIET: f32 = 110.0;
+/// A channel's row in the quick tab.
+const CHANNEL: f32 = control::ICON_BUTTON;
 
 /// How wide what is in the drawer is.
 const WIDTH: f32 = 394.0;
@@ -34,6 +48,7 @@ const UNDER_HEADING: f32 = 8.0;
 pub enum Tab {
     #[default]
     Quick,
+    Mixer,
     Devices,
 }
 
@@ -42,6 +57,10 @@ pub enum Tab {
 pub enum Slider {
     Volume,
     Brightness,
+    /// One of the virtual channels, by its place among them.
+    Channel(usize),
+    /// What one app plays, by its stream's index.
+    Playing(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,6 +76,13 @@ pub enum Message {
     Release,
     /// The mute button of a GoXLR fader, by its name `A` to `D`.
     FaderMute(String),
+    /// An app's chip: it goes on the next channel or output.
+    Route(u32),
+    PlayingMute(u32),
+    /// The mute button of a virtual channel, by its place among them.
+    ChannelMute(usize),
+    /// What plays where, as PipeWire says it now.
+    Sound(Sound),
     /// What the other programs said about this machine.
     Facts(Facts),
 }
@@ -97,13 +123,14 @@ pub struct ControlCenter {
     /// The screen's brightness from 0 to 1. None without a backlight.
     brightness: Option<f32>,
     /// Where the pointer last was on each slider, and which one it holds.
-    over: [f32; 2],
+    over: Option<(Slider, f32)>,
     held: Option<Slider>,
     /// Off for a made-up control center, which must not touch the machine it is shown on.
     real: bool,
     pub tab: Tab,
     peripherals: Vec<Peripheral>,
     goxlr: Option<Mixer>,
+    sound: Sound,
     /// When a volume last went to the GoXLR: a slider moves faster than it should be told.
     batteries: Batteries,
     sent: Option<Instant>,
@@ -137,6 +164,12 @@ pub fn parse_bluetooth(text: &str) -> Option<bool> {
         .map(|state| state.trim() == "yes")
 }
 
+/// How tall the card with the virtual channels is.
+fn channels_height(channels: usize) -> f32 {
+    let channels = channels as f32;
+    2.0 * padding::CARD + HEADING + UNDER_HEADING + channels * CHANNEL + (channels - 1.0).max(0.0) * 4.0
+}
+
 fn daemon() -> Option<Client<DaemonCall, DaemonEvent>> {
     Client::connect(Endpoint::Daemon).ok()
 }
@@ -151,12 +184,13 @@ impl ControlCenter {
             bluetooth: facts.bluetooth,
             game_mode: facts.game_mode,
             brightness: backlight_in(Path::new("/sys/class/backlight")),
-            over: [0.0; 2],
+            over: None,
             held: None,
             real: true,
             tab: Tab::default(),
             peripherals: Vec::new(),
             goxlr: None,
+            sound: Sound::default(),
             sent: None,
             batteries: Batteries::default(),
         }
@@ -234,12 +268,13 @@ impl ControlCenter {
             bluetooth,
             game_mode,
             brightness,
-            over: [0.0; 2],
+            over: None,
             held: None,
             real: false,
             tab: Tab::default(),
             peripherals: Vec::new(),
             goxlr: None,
+            sound: Sound::default(),
             sent: None,
             batteries: Batteries::default(),
         }
@@ -270,8 +305,19 @@ impl ControlCenter {
                 }
                 if let Some(mixer) = self.goxlr.as_ref().filter(|mixer| !mixer.faders.is_empty()) {
                     height += 12.0 + goxlr::height(mixer);
+                } else if !self.sound.channels().is_empty() {
+                    height += 12.0 + channels_height(self.sound.channels().len());
                 }
                 height
+            }
+            Tab::Mixer => {
+                let shown = self.sound.playing.len().min(SHOWN);
+                let list = if shown == 0 {
+                    QUIET
+                } else {
+                    shown as f32 * PLAYING + (shown - 1) as f32 * BETWEEN
+                };
+                HINT + 12.0 + list + 12.0 + FOOT
             }
             Tab::Devices => {
                 2.0 * padding::CARD + HEADING + UNDER_HEADING + devices::height(&self.peripherals)
@@ -285,19 +331,77 @@ impl ControlCenter {
         )
     }
 
-    fn set(&mut self, slider: Slider, value: f32) {
+    fn pactl(&self, args: &[String]) {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.run("pactl", &args);
+    }
+
+    /// Whether a slider that moves may tell the sound server again: at most every 60 ms,
+    /// and the last place goes when the slider is let go.
+    fn may_send(&mut self) -> bool {
+        let may = self
+            .sent
+            .is_none_or(|sent| sent.elapsed() >= Duration::from_millis(60));
+        if may {
+            self.sent = Some(Instant::now());
+        }
+        may
+    }
+
+    /// Where a channel or an app slider stands now, as the command that says so.
+    fn volume_command(&self, slider: Slider) -> Option<Vec<String>> {
         match slider {
+            Slider::Channel(at) => {
+                let sink = self.sound.channels().get(at).copied()?;
+                Some(sound::sink_volume(&sink.name, sink.volume))
+            }
+            Slider::Playing(index) => {
+                let playing = self.sound.playing.iter().find(|playing| playing.index == index)?;
+                Some(sound::playing_volume(index, playing.volume))
+            }
+            Slider::Volume | Slider::Brightness => None,
+        }
+    }
+
+    fn set(&mut self, slider: Slider, value: f32) {
+        let percent = (value * 100.0).round().clamp(0.0, 100.0) as u8;
+        match slider {
+            Slider::Channel(at) => {
+                let name = self.sound.channels().get(at).map(|sink| sink.name.clone());
+                if let Some(sink) = self
+                    .sound
+                    .sinks
+                    .iter_mut()
+                    .find(|sink| Some(&sink.name) == name.as_ref())
+                {
+                    sink.volume = percent;
+                }
+                if self.may_send()
+                    && let Some(command) = self.volume_command(slider)
+                {
+                    self.pactl(&command);
+                }
+            }
+            Slider::Playing(index) => {
+                if let Some(playing) = self
+                    .sound
+                    .playing
+                    .iter_mut()
+                    .find(|playing| playing.index == index)
+                {
+                    playing.volume = percent;
+                }
+                if self.may_send()
+                    && let Some(command) = self.volume_command(slider)
+                {
+                    self.pactl(&command);
+                }
+            }
             Slider::Volume if self.system().is_some() => {
-                let percent = (value * 100.0).round().clamp(0.0, 100.0) as u8;
                 if let Some(mixer) = &mut self.goxlr {
                     mixer.volumes.insert("System".to_string(), percent);
                 }
-                // at most every 60 ms; the last one goes when the slider is let go
-                if self
-                    .sent
-                    .is_none_or(|sent| sent.elapsed() >= Duration::from_millis(60))
-                {
-                    self.sent = Some(Instant::now());
+                if self.may_send() {
                     self.tell_goxlr(GoxlrCall::SetVolume {
                         channel: "System".to_string(),
                         percent,
@@ -368,14 +472,18 @@ impl ControlCenter {
                 }
             }
             Message::Over(slider, at) => {
-                self.over[slider as usize] = at;
+                self.over = Some((slider, at));
                 if self.held == Some(slider) {
                     self.set(slider, at);
                 }
             }
             Message::Grab(slider) => {
                 self.held = Some(slider);
-                self.set(slider, self.over[slider as usize]);
+                let at = self
+                    .over
+                    .filter(|(over, _)| *over == slider)
+                    .map_or(0.0, |(_, at)| at);
+                self.set(slider, at);
             }
             Message::Release => {
                 if self.held == Some(Slider::Volume)
@@ -386,7 +494,58 @@ impl ControlCenter {
                         percent,
                     });
                 }
+                if let Some(command) = self.held.and_then(|held| self.volume_command(held)) {
+                    self.pactl(&command);
+                }
                 self.held = None;
+            }
+            Message::Route(index) => {
+                let Some(playing) = self.sound.playing.iter().find(|playing| playing.index == index) else {
+                    return;
+                };
+                if let Some(next) = self.sound.next_route(playing) {
+                    let (next, command) = (next.index, sound::move_to(index, &next.name));
+                    self.pactl(&command);
+                    if let Some(playing) = self
+                        .sound
+                        .playing
+                        .iter_mut()
+                        .find(|playing| playing.index == index)
+                    {
+                        playing.sink = next;
+                    }
+                }
+            }
+            Message::PlayingMute(index) => {
+                if let Some(playing) = self
+                    .sound
+                    .playing
+                    .iter_mut()
+                    .find(|playing| playing.index == index)
+                {
+                    playing.muted = !playing.muted;
+                    let command = sound::playing_mute(index);
+                    self.pactl(&command);
+                }
+            }
+            Message::ChannelMute(at) => {
+                let name = self.sound.channels().get(at).map(|sink| sink.name.clone());
+                if let Some(sink) = self
+                    .sound
+                    .sinks
+                    .iter_mut()
+                    .find(|sink| Some(&sink.name) == name.as_ref())
+                {
+                    sink.muted = !sink.muted;
+                    let command = sound::sink_mute(&sink.name);
+                    self.pactl(&command);
+                }
+            }
+            // not while a channel or an app is held: the hand is ahead of PipeWire
+            Message::Sound(sound) => {
+                if !matches!(self.held, Some(Slider::Channel(_) | Slider::Playing(_))) {
+                    self.sound = sound;
+                }
             }
             Message::Facts(facts) => {
                 self.wifi = facts.wifi;
@@ -400,10 +559,12 @@ impl ControlCenter {
     pub fn view(&self, slide: &Slide) -> Element<'_, Message> {
         let entries = [
             (Tab::Quick, "tune", "Quick"),
+            (Tab::Mixer, "equalizer", "App mixer"),
             (Tab::Devices, "battery_5_bar", "Devices"),
         ];
         let page = match self.tab {
             Tab::Quick => self.quick(),
+            Tab::Mixer => self.mixer(),
             Tab::Devices => card(
                 column![
                     container(text("Batteries").size(size::TINY).style(style::text::dim)).height(HEADING),
@@ -419,6 +580,185 @@ impl ControlCenter {
         ]
         .spacing(UNDER_TABS);
         drawer(self.shape().sliding(slide), pane)
+    }
+
+    /// Every app that plays, each with its channel or output, its volume and a mute.
+    fn mixer(&self) -> Element<'_, Message> {
+        let sound = &self.sound;
+        let (about, foot) = match sound.routing() {
+            Routing::Goxlr => (
+                "Every app on its GoXLR channel; click the channel to move it",
+                "Routing is remembered per app, so Spotify stays on Music after a restart",
+            ),
+            Routing::Channels => (
+                "Every app on its channel; click the channel to move it",
+                "Routing is remembered per app, so Spotify stays on Music after a restart",
+            ),
+            Routing::Outputs => (
+                "Every app on its output; click the device to move it",
+                "Routing is remembered per app, so Spotify stays on its device after a restart",
+            ),
+        };
+        let list: Element<'_, Message> = if sound.playing.is_empty() {
+            card(
+                column![
+                    icon("graphic_eq").size(icon_size::LARGE).style(style::text::dim),
+                    text("Nothing plays sound right now").size(size::SMALL),
+                    hint("Apps show up here the moment they play"),
+                ]
+                .spacing(6)
+                .align_x(Alignment::Center)
+                .width(Fill),
+            )
+            .height(QUIET)
+            .center_y(QUIET)
+            .into()
+        } else {
+            // the idle ones last, as in facet
+            let mut playing: Vec<&sound::Playing> = sound.playing.iter().collect();
+            playing.sort_by_key(|playing| playing.idle);
+            let rows = playing.into_iter().map(|playing| self.playing_card(playing));
+            let shown = sound.playing.len().min(SHOWN);
+            scrollable(Column::with_children(rows).spacing(BETWEEN))
+                .height(shown as f32 * PLAYING + (shown - 1) as f32 * BETWEEN)
+                .into()
+        };
+        column![
+            container(text(about).size(size::SMALL).style(style::text::dim)).height(HINT),
+            list,
+            container(text(foot).size(size::TINY).style(style::text::dim)).height(FOOT),
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    fn playing_card<'a>(&self, playing: &sound::Playing) -> Element<'a, Message> {
+        let index = playing.index;
+        let routing_icon = if self.sound.routing() == Routing::Outputs {
+            "speaker"
+        } else {
+            "graphic_eq"
+        };
+        let chip = button(
+            container(
+                row![
+                    icon(routing_icon).size(15),
+                    text(self.sound.route_label(playing)).size(size::TINY),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center),
+            )
+            .center_y(control::CHIP_COMPACT)
+            .padding([0, 10]),
+        )
+        .padding(0)
+        .style(style::button::tonal)
+        .on_press(Message::Route(index));
+        let media = if playing.idle {
+            format!("{} · idle", playing.media)
+        } else {
+            playing.media.clone()
+        };
+        // what is left of the card's width beside the icon, the percent and the button
+        let width = WIDTH - 24.0 - control::APP_ICON - 12.0 - 38.0 - control::ICON_BUTTON - 20.0;
+        let volume = row![
+            thin_slider(
+                f32::from(playing.volume) / 100.0,
+                width,
+                move |at| Message::Over(Slider::Playing(index), at),
+                Message::Grab(Slider::Playing(index)),
+                Message::Release,
+            ),
+            container(
+                text(format!("{}%", playing.volume))
+                    .size(size::TINY)
+                    .style(style::text::dim)
+            )
+            .align_right(38),
+            icon_button(
+                if playing.muted { "volume_off" } else { "volume_up" },
+                playing.muted
+            )
+            .on_press(Message::PlayingMute(index)),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        let body = column![
+            row![
+                column![
+                    text(playing.app.clone())
+                        .size(size::SMALL)
+                        .font(tau_ui::font::strong()),
+                    text(media).size(size::TINY).style(style::text::dim),
+                ]
+                .width(Fill),
+                chip,
+            ]
+            .align_y(Alignment::Center),
+            volume,
+        ]
+        .spacing(2);
+        let face = row![app_tile(&playing.app, control::APP_ICON), body]
+            .spacing(12)
+            .align_y(Alignment::Center);
+        let idle = playing.idle;
+        container(face)
+            .padding([10, 12])
+            .height(PLAYING)
+            .width(Fill)
+            .style(move |look: &tau_ui::Look| {
+                let mut style = style::container::card(look);
+                if idle {
+                    style.text_color = Some(look.dim);
+                }
+                style
+            })
+            .into()
+    }
+
+    /// The virtual channels, each with a volume and a mute, where there is no GoXLR.
+    fn channels_card(&self) -> Element<'_, Message> {
+        let mut list = Column::new().spacing(4);
+        let width =
+            WIDTH - 2.0 * padding::CARD - icon_size::SMALL - 64.0 - 44.0 - control::ICON_BUTTON - 40.0;
+        for (at, sink) in self.sound.channels().into_iter().enumerate() {
+            let value = if sink.muted {
+                text("muted").size(size::TINY).style(style::text::error)
+            } else {
+                text(format!("{}%", sink.volume))
+                    .size(size::TINY)
+                    .style(style::text::dim)
+            };
+            list = list.push(
+                row![
+                    icon(goxlr::icon_of(&sink.description))
+                        .size(icon_size::SMALL)
+                        .style(style::text::dim),
+                    container(text(sink.description.clone()).size(size::SMALL)).width(64),
+                    thin_slider(
+                        f32::from(sink.volume) / 100.0,
+                        width,
+                        move |point| Message::Over(Slider::Channel(at), point),
+                        Message::Grab(Slider::Channel(at)),
+                        Message::Release,
+                    ),
+                    container(value).align_right(44),
+                    icon_button(if sink.muted { "volume_off" } else { "volume_up" }, sink.muted)
+                        .on_press(Message::ChannelMute(at)),
+                ]
+                .spacing(10)
+                .height(CHANNEL)
+                .align_y(Alignment::Center),
+            );
+        }
+        card(
+            column![
+                container(text("Channels").size(size::TINY).style(style::text::dim)).height(HEADING),
+                list,
+            ]
+            .spacing(UNDER_HEADING),
+        )
+        .into()
     }
 
     fn quick(&self) -> Element<'_, Message> {
@@ -505,6 +845,8 @@ impl ControlCenter {
         .spacing(12);
         if let Some(mixer) = self.goxlr.as_ref().filter(|mixer| !mixer.faders.is_empty()) {
             pane = pane.push(goxlr::card(mixer, Message::FaderMute));
+        } else if !self.sound.channels().is_empty() {
+            pane = pane.push(self.channels_card());
         }
         if let Some(brightness) = self.brightness {
             let name = if brightness < 0.35 {
@@ -680,5 +1022,82 @@ mod tests {
         center.update(Message::Release);
         center.follow_goxlr(Some(mixer));
         assert_eq!(center.system(), Some(40));
+    }
+
+    #[test]
+    fn the_mixer_moves_apps_between_channels_and_holds_its_sliders() {
+        let sink = |index: u32, name: &str, description: &str| sound::Sink {
+            index,
+            name: name.into(),
+            description: description.into(),
+            volume: 80,
+            muted: false,
+        };
+        let playing = |index: u32, app: &str, sink: u32| sound::Playing {
+            index,
+            app: app.into(),
+            media: String::new(),
+            sink,
+            volume: 70,
+            muted: false,
+            idle: false,
+        };
+        let sound = Sound {
+            sinks: vec![
+                sink(1, "alsa.arctis", "Arctis"),
+                sink(10, "tau.channel.game", "Game"),
+                sink(11, "tau.channel.chat", "Chat"),
+                sink(12, "tau.channel.music", "Music"),
+                sink(13, "tau.channel.system", "System"),
+            ],
+            playing: vec![playing(50, "Spotify", 12), playing(51, "Vesktop", 1)],
+        };
+        let mut center = ControlCenter::made_up(status(), None, None, None, None);
+        let quick = center.shape().along;
+        center.update(Message::Sound(sound.clone()));
+        assert_eq!(
+            center.shape().along,
+            quick + 12.0 + channels_height(4),
+            "the channels show on the quick tab"
+        );
+
+        center.update(Message::Tab(Tab::Mixer));
+        assert_eq!(
+            center.shape().along,
+            quick - (center_quick_page(&center) - mixer_page(2))
+        );
+        center.update(Message::Route(50));
+        assert_eq!(center.sound.playing[0].sink, 13, "Music goes to System");
+        center.update(Message::Route(51));
+        assert_eq!(
+            center.sound.playing[1].sink, 10,
+            "one on no channel goes to the first"
+        );
+
+        center.update(Message::Over(Slider::Playing(50), 0.3));
+        center.update(Message::Grab(Slider::Playing(50)));
+        assert_eq!(center.sound.playing[0].volume, 30);
+        center.update(Message::Sound(sound.clone()));
+        assert_eq!(
+            center.sound.playing[0].volume, 30,
+            "held against an older reading"
+        );
+        center.update(Message::Release);
+        center.update(Message::Sound(sound));
+        assert_eq!(center.sound.playing[0].volume, 70);
+    }
+
+    fn mixer_page(apps: usize) -> f32 {
+        HINT + 12.0 + apps as f32 * PLAYING + (apps - 1) as f32 * BETWEEN + 12.0 + FOOT
+    }
+
+    /// What the quick tab needs without anything the sound adds.
+    fn center_quick_page(center: &ControlCenter) -> f32 {
+        let tiles = 3.0 * control::ROW + 2.0 * 8.0;
+        let mut height = tiles + 12.0 + control::SLIDER + 16.0 + control::ICON_BUTTON;
+        if center.brightness.is_some() {
+            height += 12.0 + control::SLIDER;
+        }
+        height
     }
 }

@@ -19,6 +19,7 @@ pub mod osd;
 pub mod performance;
 pub mod power;
 pub mod run;
+pub mod sound;
 pub mod stats;
 pub mod tasks;
 pub mod wallpaper;
