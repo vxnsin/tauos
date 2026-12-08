@@ -213,7 +213,7 @@ impl fmt::Display for Problem {
             Problem::Timezone => write!(f, "timezone: like Europe/Berlin"),
             Problem::Kernel => write!(f, "kernel: a package name starting with linux"),
             Problem::KernelParams => write!(f, "kernel-params: plain text on one line"),
-            Problem::Layout => write!(f, "layout: tile, canvas or desk"),
+            Problem::Layout => write!(f, "layout: TauOS has only canvas"),
             Problem::Theme => write!(f, "theme: a theme id like nebula"),
             Problem::Bootloader => write!(
                 f,
@@ -374,7 +374,7 @@ impl Plan {
         {
             problems.push(Problem::KernelParams);
         }
-        if !["tile", "canvas", "desk"].contains(&answers.layout.as_str()) {
+        if answers.layout != "canvas" {
             problems.push(Problem::Layout);
         }
         if answers.bootloader == Bootloader::SystemdBoot && system.firmware == Firmware::Bios {

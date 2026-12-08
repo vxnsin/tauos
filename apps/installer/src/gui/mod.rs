@@ -142,15 +142,15 @@ pub enum Message {
     Pick(Slot, tau_theme::Color),
     /// What is typed into a color's field; it counts once it is `#rrggbb`.
     Hex(Slot, String),
-    Games(bool),
+    /// Steam, gamescope, MangoHud, gamemode and the 32-bit drivers, on or off.
+    Games,
     Terminal(&'static str),
     Browser(&'static str),
     /// Takes a program if it is not taken yet, and drops it if it is.
     Program(&'static str),
-    Profile(&'static str),
     /// Simple or custom, from the first page.
     Mode(Mode),
-    /// Shows the browser, terminal and Steam in the simple install.
+    /// Shows the browser and terminal to change in the simple install.
     Basics,
     /// A program's version, like Java 21.
     Version(&'static str, &'static str),
@@ -182,6 +182,8 @@ pub struct Progress {
     pub step_began: usize,
     pub details: bool,
     pub outcome: Option<Result<(), String>>,
+    /// When the install began, for how long it still takes.
+    pub began: Option<std::time::Instant>,
 }
 
 impl Progress {
@@ -196,6 +198,21 @@ impl Progress {
         }
         let within = work::package_progress(&self.log[self.step_began.min(self.log.len())..]).unwrap_or(0.0);
         (self.number.saturating_sub(1) as f32 + within) / self.of as f32
+    }
+
+    /// How long the rest takes at the pace so far. None at the start, where there is no
+    /// pace yet, and once it is over.
+    pub fn remaining(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+        let began = self.began?;
+        if self.outcome.is_some() {
+            return None;
+        }
+        let done = self.fraction();
+        let spent = now.saturating_duration_since(began);
+        if done < 0.03 || spent.as_secs() < 20 {
+            return None;
+        }
+        Some(spent.mul_f32((1.0 - done) / done))
     }
 }
 
@@ -229,9 +246,7 @@ pub struct App {
     pub found: Vec<work::Found>,
     /// None until simple or custom is picked on the first page.
     pub mode: Option<Mode>,
-    /// The profiles picked. A program stays while any of them has it.
-    pub profiles: Vec<&'static str>,
-    /// Whether the simple install shows the browser, terminal and Steam to change.
+    /// Whether the simple install shows the browser and terminal to change.
     pub basics_open: bool,
     /// The programs' and packages' icons that were found, by catalog id or package name.
     pub icons: icons::Icons,
@@ -326,14 +341,11 @@ impl App {
             store_search: String::new(),
             found: Vec::new(),
             mode: None,
-            profiles: Vec::new(),
             basics_open: false,
             icons: icons::Icons::load(),
             step_in: iced::Animation::new(true).quick(),
             now: iced::time::Instant::now(),
         };
-        // TauOS is made for games: the gaming set is where everyone starts
-        app.toggle_profile("gaming");
         // a GoXLR plugged in gets the program that runs it
         if app.system.devices.iter().any(|device| device.is_goxlr()) {
             app.answers.programs.push("goxlr".to_string());
@@ -483,37 +495,6 @@ impl App {
         self.system.devices.iter().any(|device| device.is_goxlr())
     }
 
-    /// Picks a profile's programs, or takes back those no other picked profile has.
-    pub fn toggle_profile(&mut self, id: &str) {
-        let Some(profile) = crate::catalog::profile(id) else {
-            return;
-        };
-        let programs = &mut self.answers.programs;
-        if let Some(at) = self.profiles.iter().position(|taken| *taken == profile.id) {
-            self.profiles.remove(at);
-            let kept: Vec<&str> = self
-                .profiles
-                .iter()
-                .filter_map(|other| crate::catalog::profile(other))
-                .flat_map(|other| other.programs.iter().copied())
-                .collect();
-            programs.retain(|taken| {
-                !profile.programs.contains(&taken.as_str()) || kept.contains(&taken.as_str())
-            });
-        } else {
-            self.profiles.push(profile.id);
-            for id in profile.programs {
-                let other = crate::catalog::other_of_pair(id);
-                let has = |name: &str| programs.iter().any(|taken| taken == name);
-                // someone who picked Vesktop keeps it instead of getting Discord too
-                if !has(id) && !other.is_some_and(has) {
-                    programs.push(id.to_string());
-                }
-            }
-            self.answers.games |= profile.games;
-        }
-    }
-
     fn go(&mut self, page: Page) -> Task<Message> {
         if page != self.page {
             self.step_in = iced::Animation::new(false)
@@ -538,6 +519,7 @@ impl App {
         // the output open from the start, in colors, so it shows what happens
         self.progress = Progress {
             details: true,
+            began: Some(std::time::Instant::now()),
             ..Progress::default()
         };
         if self.rehearsal {
@@ -640,7 +622,7 @@ impl App {
                 }
                 self.hex[slot as usize] = typed;
             }
-            Message::Games(on) => self.answers.games = on,
+            Message::Games => self.answers.games = !self.answers.games,
             Message::Terminal(id) => self.answers.terminal = id.to_string(),
             Message::Browser(id) => self.answers.browser = id.to_string(),
             // a GoXLR brings its own channels
@@ -659,7 +641,6 @@ impl App {
                     }
                 }
             }
-            Message::Profile(id) => self.toggle_profile(id),
             Message::StoreSearch(typed) => {
                 self.store_search = typed;
                 let query = self.store_search.trim().to_string();
@@ -838,7 +819,6 @@ mod tests {
     // the custom flow with nothing picked, as the window was before simple and custom
     fn app() -> App {
         let mut app = App::new(system(), UUID.to_string(), true);
-        app.toggle_profile("gaming");
         let _ = app.update(Message::Mode(Mode::Custom));
         app
     }
@@ -973,40 +953,17 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_takes_its_programs_and_gives_them_back() {
+    fn steam_is_a_tile_like_the_programs() {
         let mut app = app();
-        typed(
-            &mut app,
-            [
-                Message::Games(false),
-                Message::Program("discord"),
-                Message::Program("spotify"),
-                Message::Profile("gaming"),
-            ],
+        assert!(app.answers.games, "Steam comes with TauOS unless it is dropped");
+        assert!(
+            app.answers.programs.is_empty(),
+            "nothing else is picked for anyone"
         );
-        assert!(app.answers.games, "gaming turns Steam on");
-        assert_eq!(app.profiles, ["gaming"]);
-        assert_eq!(
-            app.answers.programs.iter().filter(|id| *id == "discord").count(),
-            1
-        );
-
-        typed(&mut app, [Message::Profile("gaming")]);
-        // what the profile brought goes, what was picked besides it stays
-        assert_eq!(app.answers.programs, ["spotify"]);
-    }
-
-    #[test]
-    fn a_program_two_profiles_share_stays_while_one_is_picked() {
-        let mut app = app();
-        typed(
-            &mut app,
-            [Message::Profile("gaming"), Message::Profile("streaming")],
-        );
-        typed(&mut app, [Message::Profile("gaming")]);
-        let has = |app: &App, id: &str| app.answers.programs.iter().any(|taken| taken == id);
-        assert!(has(&app, "discord") && has(&app, "obs"), "streaming has them too");
-        assert!(!has(&app, "heroic"));
+        typed(&mut app, [Message::Games]);
+        assert!(!app.answers.games);
+        typed(&mut app, [Message::Games]);
+        assert!(app.answers.games);
     }
 
     #[test]
@@ -1017,18 +974,14 @@ mod tests {
             [Message::Program("discord"), Message::Program("vesktop")],
         );
         assert_eq!(app.answers.programs, ["vesktop"]);
-        // a profile with Discord leaves Vesktop be
-        typed(&mut app, [Message::Profile("gaming")]);
-        assert!(!app.answers.programs.iter().any(|taken| taken == "discord"));
         typed(&mut app, [Message::Program("discord")]);
         assert!(!app.answers.programs.iter().any(|taken| taken == "vesktop"));
     }
 
     #[test]
-    fn the_simple_install_asks_five_pages_and_starts_with_gaming() {
+    fn the_simple_install_asks_five_pages() {
         let mut app = App::new(system(), UUID.to_string(), true);
         assert_eq!(app.page, Page::Welcome);
-        assert_eq!(app.profiles, ["gaming"]);
         // Enter on the first page is the simple install
         typed(&mut app, [Message::Next]);
         assert_eq!(app.mode, Some(Mode::Simple));
@@ -1163,5 +1116,24 @@ mod tests {
         );
         assert_eq!(app.page, Page::Done);
         assert!(app.progress.details, "a failure shows what was printed");
+    }
+
+    #[test]
+    fn the_time_left_follows_the_pace_so_far() {
+        let began = std::time::Instant::now();
+        let mut progress = Progress {
+            number: 2,
+            of: 4,
+            began: Some(began),
+            ..Progress::default()
+        };
+        let secs = std::time::Duration::from_secs;
+        // a quarter in after a minute: three more
+        assert_eq!(progress.remaining(began + secs(60)), Some(secs(180)));
+        assert_eq!(progress.remaining(began + secs(5)), None, "too early to tell");
+        progress.number = 1;
+        assert_eq!(progress.remaining(began + secs(60)), None, "nothing done yet");
+        progress.outcome = Some(Ok(()));
+        assert_eq!(progress.remaining(began + secs(60)), None);
     }
 }

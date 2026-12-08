@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum Layout {
     /// Hyprland's tiling with workspaces.
-    #[default]
     Tile,
-    /// Every window floats on one endless plane.
+    /// Every window floats on one endless plane. The one TauOS runs.
+    #[default]
     Canvas,
     /// Floating windows, a taskbar and a start menu.
     Desk,
@@ -350,7 +350,7 @@ mod tests {
         let settings = Settings::parse("").unwrap();
         assert_eq!(settings, Settings::default());
         assert_eq!(settings.theme, "nebula");
-        assert_eq!(settings.layout, Layout::Tile);
+        assert_eq!(settings.layout, Layout::Canvas);
         assert!(settings.game_mode.auto);
     }
 

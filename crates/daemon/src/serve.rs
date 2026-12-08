@@ -74,8 +74,8 @@ mod tests {
         let mut one: Client<DaemonCall, DaemonEvent> = Client::connect_to(&socket).unwrap();
         let mut two: Client<DaemonCall, DaemonEvent> = Client::connect_to(&socket).unwrap();
         // a call from each, so the daemon has taken both in before anything changes
-        assert_eq!(one.call::<Layout>(DaemonCall::Layout).unwrap(), Layout::Tile);
-        assert_eq!(two.call::<Layout>(DaemonCall::Layout).unwrap(), Layout::Tile);
+        assert_eq!(one.call::<Layout>(DaemonCall::Layout).unwrap(), Layout::Canvas);
+        assert_eq!(two.call::<Layout>(DaemonCall::Layout).unwrap(), Layout::Canvas);
 
         one.call::<()>(DaemonCall::SetLayout(Layout::Desk)).unwrap();
         assert_eq!(one.event().unwrap(), DaemonEvent::LayoutChanged(Layout::Desk));

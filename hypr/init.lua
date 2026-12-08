@@ -96,6 +96,9 @@ for i = 1, 10 do
         { description = "tau: workspaces · move the window to a workspace" })
 end
 
+-- TauOS arranges windows on the infinite canvas, always
+require("/usr/share/tau/hypr/tau/canvas")
+
 hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true, description = "tau: windows · drag the window" })
 hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true, description = "tau: windows · resize the window" })
 
@@ -117,6 +120,7 @@ end
 hl.on("hyprland.start", function()
     hl.exec_cmd("taud")
     hl.exec_cmd("tau-shell")
+    hl.exec_cmd("tau-canvas")
     -- A GoXLR does nothing until its daemon has loaded a profile into it
     if has("/usr/bin/goxlr-daemon") then
         hl.exec_cmd("goxlr-daemon")

@@ -1,6 +1,6 @@
-//! The programs' own icons, so the store shows them as people know them. TauOS ships the
-//! ones of the packages it builds itself; for everything in Arch's repositories the
-//! AppStream data has them, named `<package>_<app id>.png`.
+//! The programs' icons, so the store shows them as people know them. TauOS ships a tile
+//! for every program of the catalog, as SVG; for the rest of Arch's repositories the
+//! AppStream data has them, named `<package>_<app id>.jxl` (`.png` in older releases).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,34 +39,23 @@ impl Icons {
             folders: folders(root),
         };
         let ours = root.join("usr/share/tau/installer-icons");
+        // Steam is not a catalog program, it comes with `games`
         let programs = catalog::TERMINALS
             .iter()
             .chain(catalog::BROWSERS)
-            .chain(catalog::GROUPS.iter().flat_map(|group| group.programs));
-        for program in programs {
-            // ours first: a language or a tool has no icon in AppStream, and Code is known
-            // by VS Code's
-            let png = ours.join(format!("{}.png", program.id));
-            let lines = ours.join(format!("{}.svg", program.id));
-            let handle = decode(&png)
-                .or_else(|| {
-                    lines
-                        .is_file()
-                        .then(|| Icon::Vector(svg::Handle::from_path(&lines)))
-                })
-                .or_else(|| {
-                    program
-                        .packages
-                        .iter()
-                        .find_map(|package| icons.find_package(package))
-                });
+            .chain(catalog::GROUPS.iter().flat_map(|group| group.programs))
+            .map(|program| (program.id, program.packages))
+            .chain(std::iter::once((catalog::STEAM, &["steam"][..])));
+        for (id, packages) in programs {
+            // ours first, so that every tile looks alike
+            let lines = ours.join(format!("{id}.svg"));
+            let handle = lines
+                .is_file()
+                .then(|| Icon::Vector(svg::Handle::from_path(&lines)))
+                .or_else(|| packages.iter().find_map(|package| icons.find_package(package)));
             if let Some(handle) = handle {
-                icons.found.insert(program.id.to_string(), handle);
+                icons.found.insert(id.to_string(), handle);
             }
-        }
-        // Steam is a switch, not a catalog program, and shows its icon all the same
-        if let Some(handle) = icons.find_package("steam") {
-            icons.found.insert("steam".to_string(), handle);
         }
         icons
     }
@@ -97,7 +86,9 @@ impl Icons {
                 .filter(|path| {
                     path.file_name()
                         .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".png"))
+                        .is_some_and(|name| {
+                            name.starts_with(&prefix) && (name.ends_with(".jxl") || name.ends_with(".png"))
+                        })
                 })
                 .collect();
             // a package with several apps: the one named like the package first
@@ -129,7 +120,13 @@ fn folders(root: &Path) -> Vec<PathBuf> {
 }
 
 fn decode(path: &Path) -> Option<Icon> {
-    let picture = image::open(path).ok()?;
+    let picture = if path.extension().is_some_and(|extension| extension == "jxl") {
+        let file = std::fs::File::open(path).ok()?;
+        let decoder = jxl_oxide::integration::JxlDecoder::new(file).ok()?;
+        image::DynamicImage::from_decoder(decoder).ok()?
+    } else {
+        image::open(path).ok()?
+    };
     let picture = picture
         .resize(PIXELS, PIXELS, image::imageops::FilterType::Triangle)
         .into_rgba8();
@@ -152,7 +149,6 @@ mod tests {
     fn ours_first_then_appstream_by_package_name() {
         let root = std::env::temp_dir().join(format!("tauos-icons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        png(&root.join("usr/share/tau/installer-icons/heroic.png"));
         std::fs::write(
             root.join("usr/share/tau/installer-icons/rust.svg"),
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"/>",
@@ -165,7 +161,6 @@ mod tests {
         png(&store.join("firefox-developer-edition_firefox-developer-edition.png"));
 
         let mut icons = Icons::load_from(&root);
-        assert!(matches!(icons.get("heroic"), Some(Icon::Raster(_))));
         assert!(matches!(icons.get("rust"), Some(Icon::Vector(_))));
         assert!(icons.get("obs").is_some(), "obs is the catalog id of obs-studio");
         assert!(icons.get("firefox").is_none());

@@ -78,6 +78,10 @@ pub const TERMINALS: &[Program] = &[
     ),
 ];
 
+/// The id Steam has on the programs page. It is no catalog program: `games` brings it,
+/// with gamescope, MangoHud, gamemode and the 32-bit drivers.
+pub const STEAM: &str = "steam";
+
 /// The id that stands for no browser.
 pub const NO_BROWSER: &str = "none";
 
@@ -462,62 +466,6 @@ pub const GROUPS: &[Group] = &[
     },
 ];
 
-/// A whole set of programs picked at once, for what the computer is mostly for.
-pub struct Profile {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub about: &'static str,
-    /// Ids of programs in the groups.
-    pub programs: &'static [&'static str],
-    /// Turns Steam and the 32-bit drivers on with it.
-    pub games: bool,
-}
-
-pub const PROFILES: &[Profile] = &[
-    Profile {
-        id: "gaming",
-        name: "Gaming",
-        about: "Steam, Heroic and Lutris, Proton-GE, Discord and OBS.",
-        programs: &["heroic", "lutris", "proton-ge", "protontricks", "discord", "obs"],
-        games: true,
-    },
-    Profile {
-        id: "streaming",
-        name: "Streaming",
-        about: "OBS, Kdenlive, Easy Effects for the microphone, Discord.",
-        programs: &["obs", "kdenlive", "easyeffects", "discord", "handbrake"],
-        games: false,
-    },
-    Profile {
-        id: "coding",
-        name: "Coding",
-        about: "Zed and Code, Git, Rust, Node.js, Java and Python.",
-        programs: &["zed", "code", "git", "rust", "node", "java", "python"],
-        games: false,
-    },
-    Profile {
-        id: "creating",
-        name: "Art and design",
-        about: "GIMP, Krita, Inkscape and Blender.",
-        programs: &["gimp", "krita", "inkscape", "blender"],
-        games: false,
-    },
-    Profile {
-        id: "office",
-        name: "Office and school",
-        about: "LibreOffice, Thunderbird, Obsidian, Okular, KeePassXC.",
-        programs: &["libreoffice", "thunderbird", "obsidian", "okular", "keepassxc"],
-        games: false,
-    },
-    Profile {
-        id: "media",
-        name: "Music and films",
-        about: "Spotify, mpv and VLC, Easy Effects.",
-        programs: &["spotify", "mpv", "vlc", "easyeffects"],
-        games: false,
-    },
-];
-
 /// Catalog programs whose name, id or line matches what was typed, as in a store.
 pub fn matching(query: &str) -> Vec<&'static Program> {
     let query = query.trim().to_lowercase();
@@ -564,10 +512,6 @@ pub fn other_of_pair(id: &str) -> Option<&'static str> {
     })
 }
 
-pub fn profile(id: &str) -> Option<&'static Profile> {
-    PROFILES.iter().find(|profile| profile.id == id)
-}
-
 pub fn terminal(id: &str) -> Option<&'static Program> {
     TERMINALS.iter().find(|program| program.id == id)
 }
@@ -611,11 +555,6 @@ mod tests {
                 "{}",
                 program.id
             );
-        }
-        for profile in PROFILES {
-            for id in profile.programs {
-                assert!(extra(id).is_some(), "{} names {id}", profile.id);
-            }
         }
         assert!(browser(NO_BROWSER).is_none());
         for program in &all {

@@ -19,14 +19,14 @@ enum Command {
         #[command(subcommand)]
         action: Option<ThemeAction>,
     },
-    /// Show or change how windows are arranged: tile, canvas or desk
+    /// Show how windows are arranged. TauOS has only canvas
     Layout { name: Option<String> },
     /// Open and close parts of the shell
     Shell {
         #[command(subcommand)]
         action: ShellAction,
     },
-    /// Move over the canvas (needs the canvas layout)
+    /// Move over the canvas
     Canvas {
         #[command(subcommand)]
         action: CanvasAction,

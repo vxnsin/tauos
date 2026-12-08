@@ -133,13 +133,13 @@ mod tests {
         assert_eq!(event, None);
 
         assert_eq!(
-            state.handle(DaemonCall::SetLayout(Layout::Canvas)).1,
-            Some(DaemonEvent::LayoutChanged(Layout::Canvas))
+            state.handle(DaemonCall::SetLayout(Layout::Desk)).1,
+            Some(DaemonEvent::LayoutChanged(Layout::Desk))
         );
-        assert_eq!(state.handle(DaemonCall::Layout).0, Ok(json!("canvas")));
+        assert_eq!(state.handle(DaemonCall::Layout).0, Ok(json!("desk")));
 
         let saved = Settings::load(&Paths::under(&root).settings()).unwrap();
-        assert_eq!((saved.theme.as_str(), saved.layout), ("sakura", Layout::Canvas));
+        assert_eq!((saved.theme.as_str(), saved.layout), ("sakura", Layout::Desk));
         std::fs::remove_dir_all(root).unwrap();
     }
 
