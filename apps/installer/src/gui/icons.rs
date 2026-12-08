@@ -149,6 +149,7 @@ mod tests {
     fn ours_first_then_appstream_by_package_name() {
         let root = std::env::temp_dir().join(format!("tauos-icons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("usr/share/tau/installer-icons")).unwrap();
         std::fs::write(
             root.join("usr/share/tau/installer-icons/rust.svg"),
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"/>",
