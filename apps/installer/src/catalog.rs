@@ -232,7 +232,7 @@ pub const GROUPS: &[Group] = &[
         programs: &[program(
             "glint",
             "Moving wallpapers",
-            "glint: videos and Wallpaper Engine scenes from the Steam Workshop behind the windows. Needs a real graphics card; without it you still pick pictures.",
+            "glint: videos and Wallpaper Engine scenes behind the windows. Needs a real graphics card.",
             &["glint"],
         )],
     },
@@ -248,7 +248,7 @@ pub const GROUPS: &[Group] = &[
             program(
                 "channels",
                 "Virtual channels",
-                "Game, Chat, Music and System as outputs of their own, each with its own volume in the control center. A GoXLR has them already.",
+                "Game, Chat, Music and System, each with its own volume. A GoXLR has them already.",
                 &["tau-channels"],
             ),
             program(
