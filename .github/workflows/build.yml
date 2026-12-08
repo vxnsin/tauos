@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - run: pacman -Syu --noconfirm --needed git rust archiso python-fonttools ttf-material-symbols-variable libxkbcommon wayland
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Packages
         run: |
           useradd -m build
@@ -25,12 +25,12 @@ jobs:
           target/release/tauos-forge profile
           target/release/tauos-forge iso
           ls -l distro/out/iso
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: iso
           path: distro/out/iso/*.iso
           compression-level: 0
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: repo
           path: distro/out/repo
@@ -40,8 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: iso
           path: iso
@@ -78,7 +78,7 @@ jobs:
           cp distro/out/vm/*.log distro/out/vm/*.png logs/ 2>/dev/null || true
           tail -n 150 logs/install.log || true
           tail -n 200 logs/boot.log || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: vm
