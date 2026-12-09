@@ -375,32 +375,31 @@ pub fn window(iso: &Path, dir: &Path) -> Result<Vec<PathBuf>, String> {
         let mut qmp = Qmp::connect(&socket)?;
         // the boot menu, the live system, Hyprland, the window
         std::thread::sleep(100 * second);
-        shoot(&mut qmp, "1-keyboard")?;
+        // Enter on the first page is the simple install
+        shoot(&mut qmp, "1-welcome")?;
         qmp.press(&["ret"])?;
         std::thread::sleep(2 * second);
-        shoot(&mut qmp, "2-region")?;
+        shoot(&mut qmp, "2-keyboard")?;
         qmp.press(&["ret"])?;
         std::thread::sleep(2 * second);
-        // the machine has one disk, so it is chosen already
-        shoot(&mut qmp, "3-disk")?;
-        qmp.press(&["ret"])?;
-        std::thread::sleep(2 * second);
+        // the user name has the focus; the computer's name is filled in already
         for _ in 0..3 {
             qmp.write(WINDOW_USER)?;
             qmp.press(&["tab"])?;
         }
         std::thread::sleep(second);
-        shoot(&mut qmp, "4-user")?;
-        // the typing is in the computer's name now, where Enter goes on
+        shoot(&mut qmp, "3-user")?;
+        // the focus is in the computer's name now, the last field, where Enter goes on
         qmp.press(&["ret"])?;
         std::thread::sleep(2 * second);
-        shoot(&mut qmp, "5-colors")?;
+        // the machine has one disk, so it is chosen already
+        shoot(&mut qmp, "4-disk")?;
         qmp.press(&["ret"])?;
-        std::thread::sleep(2 * second);
-        shoot(&mut qmp, "6-programs")?;
+        std::thread::sleep(3 * second);
+        shoot(&mut qmp, "5-programs")?;
         qmp.press(&["ret"])?;
         std::thread::sleep(5 * second);
-        shoot(&mut qmp, "7-summary")?;
+        shoot(&mut qmp, "6-summary")?;
         qmp.press(&["ctrl", "ret"])?;
         std::thread::sleep(45 * second);
         shoot(&mut qmp, "8-installing")?;
