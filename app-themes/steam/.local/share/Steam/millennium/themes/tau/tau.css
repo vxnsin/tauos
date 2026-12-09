@@ -1,0 +1,320 @@
+/*
+ * tauOS for Steam (Millennium). Round panels on the base, pills for buttons and what
+ * is picked, the theme's accent; the soft form's shadows or none in the flat one.
+ * Colors come from colors.css (--tau-*), which `tau theme` writes from the theme.
+ *
+ * Steam's library uses hashed class names that change with updates, so this file
+ * leans on what stays put: Steam's own design tokens (--gp*, --color-dull-*,
+ * --color-accent-*), element types and the plain class names of dialogs and the
+ * friends/chat window. If something stops matching after a Steam update, open the
+ * DevTools (Millennium settings → developer tools, or steam -dev) and adjust it here.
+ */
+
+/* ── Steam's design tokens ─────────────────────────────────── */
+
+:root {
+  /* System and store greys, darkest to lightest */
+  --gpSystemDarkestGrey: var(--tau-bg) !important;
+  --gpSystemDarkerGrey: var(--tau-surface) !important;
+  --gpSystemDarkGrey: var(--tau-surface2) !important;
+  --gpSystemGrey: var(--tau-frame) !important;
+  --gpSystemLightGrey: var(--tau-muted) !important;
+  --gpSystemLighterGrey: var(--tau-text-dim) !important;
+  --gpSystemLightestGrey: var(--tau-text) !important;
+
+  --gpStoreDarkestGrey: var(--tau-bg) !important;
+  --gpStoreDarkerGrey: var(--tau-surface) !important;
+  --gpStoreDarkGrey: var(--tau-surface2) !important;
+  --gpStoreGrey: var(--tau-frame) !important;
+  --gpStoreLightGrey: var(--tau-muted) !important;
+  --gpStoreLighterGrey: var(--tau-text-dim) !important;
+  --gpStoreLightestGrey: var(--tau-text) !important;
+
+  /* Flat tones instead of Steam's blue gradients */
+  --gpGradient-StoreBackground: var(--tau-bg) !important;
+  --gpGradient-LibraryBackground: var(--tau-bg) !important;
+
+  --gpColor-Blue: var(--tau-primary) !important;
+  --gpColor-BlueHi: var(--tau-primary-hi) !important;
+  --gpColor-ChalkyBlue: var(--tau-secondary) !important;
+  --gpColor-LightBlue: var(--tau-secondary) !important;
+  --gpColor-DustyBlue: var(--tau-frame) !important;
+  --gpColor-Green: var(--tau-ok) !important;
+  --gpColor-GreenHi: var(--tau-ok) !important;
+  --gpColor-Orange: var(--tau-warn) !important;
+  --gpColor-Yellow: var(--tau-warn) !important;
+  --gpColor-Red: var(--tau-danger) !important;
+  --gpColor-RedHi: var(--tau-danger) !important;
+
+  --gpBackground-LightSofter: color-mix(in srgb, var(--tau-text) 6%, transparent) !important;
+  --gpBackground-LightSoft: color-mix(in srgb, var(--tau-text) 10%, transparent) !important;
+  --gpBackground-LightMedium: color-mix(in srgb, var(--tau-text) 14%, transparent) !important;
+  --gpBackground-LightHard: color-mix(in srgb, var(--tau-text) 20%, transparent) !important;
+  --gpBackground-LightHarder: color-mix(in srgb, var(--tau-text) 28%, transparent) !important;
+  --gpBackground-DarkSofter: color-mix(in srgb, var(--tau-bg) 20%, transparent) !important;
+  --gpBackground-DarkSoft: color-mix(in srgb, var(--tau-bg) 40%, transparent) !important;
+  --gpBackground-DarkMedium: color-mix(in srgb, var(--tau-bg) 60%, transparent) !important;
+  --gpBackground-DarkHard: color-mix(in srgb, var(--tau-bg) 80%, transparent) !important;
+  --gpBackground-Neutral-LightSofter: color-mix(in srgb, var(--tau-text) 6%, transparent) !important;
+  --gpBackground-Neutral-LightSoft: color-mix(in srgb, var(--tau-text) 10%, transparent) !important;
+  --gpBackground-Neutral-LightMedium: color-mix(in srgb, var(--tau-text) 14%, transparent) !important;
+  --gpBackground-Neutral-LightHard: color-mix(in srgb, var(--tau-text) 20%, transparent) !important;
+  --gpBackground-Neutral-LightHarder: color-mix(in srgb, var(--tau-text) 28%, transparent) !important;
+
+  --gpCorner-Small: 8px !important;
+  --gpCorner-Medium: 14px !important;
+  --gpCorner-Large: var(--tau-radius) !important;
+
+  /* the soft form's lift, or none in the flat one */
+  --gpShadow-Small: var(--tau-lift) !important;
+  --gpShadow-Medium: var(--tau-lift) !important;
+  --gpShadow-Large: var(--tau-lift) !important;
+  --gpShadow-XLarge: var(--tau-lift) !important;
+
+  --gpText-HeadingLarge: normal 700 26px/1.3 var(--tau-font) !important;
+  --gpText-HeadingMedium: normal 600 20px/1.35 var(--tau-font) !important;
+  --gpText-HeadingSmall: normal 600 16px/1.4 var(--tau-font) !important;
+  --gpText-BodyLarge: normal 400 15px/1.45 var(--tau-font) !important;
+  --gpText-BodyMedium: normal 400 13px/1.45 var(--tau-font) !important;
+  --gpText-BodySmall: normal 400 11px/1.45 var(--tau-font) !important;
+}
+
+/* The newer settings and overlay parts use 12-step scales ("dull" greys and an
+   accent). Steam sets them on elements with data-*-color too, so those get the
+   same values; custom properties with !important win over Steam's own. */
+:root,
+[data-dull-color],
+[data-accent-color] {
+  --color-dull-1: var(--tau-bg) !important;
+  --color-dull-2: var(--tau-surface) !important;
+  --color-dull-3: var(--tau-surface2) !important;
+  --color-dull-4: var(--tau-high) !important;
+  --color-dull-5: var(--tau-highest) !important;
+  --color-dull-6: var(--tau-frame) !important;
+  --color-dull-7: color-mix(in srgb, var(--tau-frame), var(--tau-muted) 50%) !important;
+  --color-dull-8: var(--tau-muted) !important;
+  --color-dull-9: color-mix(in srgb, var(--tau-muted), var(--tau-text-dim) 40%) !important;
+  --color-dull-10: color-mix(in srgb, var(--tau-muted), var(--tau-text-dim) 70%) !important;
+  --color-dull-11: var(--tau-text-dim) !important;
+  --color-dull-12: var(--tau-text) !important;
+
+  --color-accent-1: color-mix(in srgb, var(--tau-bg), var(--tau-primary) 6%) !important;
+  --color-accent-2: color-mix(in srgb, var(--tau-bg), var(--tau-primary) 10%) !important;
+  --color-accent-3: color-mix(in srgb, var(--tau-bg), var(--tau-primary) 16%) !important;
+  --color-accent-4: color-mix(in srgb, var(--tau-bg), var(--tau-primary) 24%) !important;
+  --color-accent-5: color-mix(in srgb, var(--tau-bg), var(--tau-primary) 32%) !important;
+  --color-accent-6: var(--tau-pc) !important;
+  --color-accent-7: color-mix(in srgb, var(--tau-pc), var(--tau-primary) 35%) !important;
+  --color-accent-8: color-mix(in srgb, var(--tau-pc), var(--tau-primary) 70%) !important;
+  --color-accent-9: var(--tau-primary) !important;
+  --color-accent-10: var(--tau-primary-hi) !important;
+  --color-accent-11: var(--tau-primary) !important;
+  --color-accent-12: var(--tau-text) !important;
+}
+
+/* ── Everywhere ────────────────────────────────────────────── */
+
+html,
+body {
+  background-color: var(--tau-bg) !important;
+  color: var(--tau-text-dim);
+}
+
+*,
+*::before,
+*::after {
+  font-family: var(--tau-font) !important;
+  text-shadow: none !important;
+}
+
+/* Code and console text keeps a monospace font */
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--tau-mono) !important;
+}
+
+::selection {
+  background: var(--tau-primary) !important;
+  color: var(--tau-on-primary) !important;
+}
+
+::-webkit-scrollbar {
+  width: 10px !important;
+  height: 10px !important;
+  background: transparent !important;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--tau-high) !important;
+  border: 2px solid transparent !important;
+  background-clip: padding-box !important;
+  border-radius: 999px !important;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--tau-frame) !important;
+  background-clip: padding-box !important;
+}
+
+a {
+  color: var(--tau-secondary);
+}
+
+a:hover {
+  color: var(--tau-primary-hi);
+}
+
+/* ── Dialogs, buttons, inputs ──────────────────────────────── */
+
+.DialogContent,
+.ModalDialogPopup,
+.ModalPosition_Content {
+  background: var(--tau-surface) !important;
+  border: none !important;
+  border-radius: 28px !important;
+}
+
+.DialogHeader {
+  color: var(--tau-text) !important;
+  font-weight: 600 !important;
+  text-transform: none;
+}
+
+.DialogBody,
+.DialogBodyText,
+.DialogLabel {
+  color: var(--tau-text-dim) !important;
+}
+
+.DialogFooter {
+  border-top: none !important;
+}
+
+/* Buttons are pills; the primary one is filled with the accent */
+.DialogButton {
+  background: var(--tau-surface2) !important;
+  color: var(--tau-text) !important;
+  border: none !important;
+  border-radius: 999px !important;
+  font-weight: 500 !important;
+  transition: background 0.2s ease;
+}
+
+.DialogButton:hover:not(:disabled),
+.DialogButton.gpfocus,
+.DialogButton:focus-visible {
+  background: var(--tau-high) !important;
+  color: var(--tau-text) !important;
+}
+
+.DialogButton.Primary,
+.DialogButton._DialogLayout.Primary {
+  background: var(--tau-primary) !important;
+  color: var(--tau-on-primary) !important;
+}
+
+.DialogButton.Primary:hover:not(:disabled),
+.DialogButton.Primary.gpfocus {
+  background: var(--tau-primary-hi) !important;
+  color: var(--tau-on-primary) !important;
+}
+
+.DialogButton:disabled,
+.DialogButton.Disabled {
+  background: var(--tau-surface) !important;
+  color: var(--tau-muted) !important;
+}
+
+.DialogInput_Wrapper,
+.DialogTextInputBase,
+.DialogDropDown,
+input[type="text"],
+input[type="search"],
+input[type="password"],
+textarea {
+  background: var(--tau-surface2) !important;
+  color: var(--tau-text) !important;
+  border: none !important;
+  border-radius: 12px !important;
+}
+
+.DialogTextInputBase:focus,
+.DialogDropDown:hover,
+input:focus,
+textarea:focus {
+  outline: 2px solid var(--tau-primary) !important;
+  outline-offset: -2px;
+}
+
+.DialogInputPlaceholder,
+input::placeholder,
+textarea::placeholder {
+  color: var(--tau-muted) !important;
+}
+
+.DialogCheckbox {
+  background: var(--tau-surface2) !important;
+  border: none !important;
+  border-radius: 6px !important;
+}
+
+/* Window title bars sit in the gap tone, so the content below reads as a panel */
+.TitleBar,
+.title-area,
+.titleBarContainer {
+  background: var(--tau-bg) !important;
+  border-bottom: none;
+}
+
+/* Minimize and maximize do nothing under the tiling compositor, so only the close
+   button stays (.closeButton). Same classes in the main window and the friends window. */
+.title-area-icon.minimizeButton,
+.title-area-icon.maximizeButton,
+.title-area-icon.maximizeRestoreButton,
+.title-area-icon.restoreButton {
+  display: none !important;
+}
+
+.title-area-icon.closeButton {
+  border-radius: 999px !important;
+}
+
+/* Tooltips and context menus: round cards one step above the panels */
+[class*="tooltip" i],
+[class*="ContextMenu" i][class*="Popup" i] {
+  background: var(--tau-surface2) !important;
+  color: var(--tau-text) !important;
+  border: none !important;
+  border-radius: 14px !important;
+}
+
+[class*="ContextMenu" i][class*="Popup" i] {
+  padding: 6px !important;
+}
+
+.contextMenuItem {
+  background: transparent !important;
+  color: var(--tau-text) !important;
+  border-radius: 10px !important;
+}
+
+/* The item under the mouse is a pill */
+.contextMenuItem:hover {
+  background: var(--tau-sc) !important;
+  color: var(--tau-text) !important;
+}
+
+/* Progress bars (downloads, updates): round lines in the accent */
+progress,
+[class*="ProgressBar" i] {
+  background: var(--tau-high) !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+}

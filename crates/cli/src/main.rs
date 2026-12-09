@@ -1,5 +1,6 @@
 // The tau command: themes, layouts and a way to talk to the running desktop.
 
+mod apps;
 mod commands;
 
 use clap::{Parser, Subcommand};
@@ -23,6 +24,11 @@ enum Command {
     Form { name: Option<String> },
     /// Show how windows are arranged. TauOS has only canvas
     Layout { name: Option<String> },
+    /// Spotify, Discord and Steam in the theme: show them, or switch one on or off
+    Apps {
+        #[command(subcommand)]
+        action: Option<AppsAction>,
+    },
     /// Open and close parts of the shell
     Shell {
         #[command(subcommand)]
@@ -79,6 +85,20 @@ enum ThemeAction {
 }
 
 #[derive(Subcommand)]
+enum AppsAction {
+    /// Every app, whether it wears the theme and whether its bridge runs
+    List,
+    /// Give an app the theme: spotify, discord or steam
+    On { app: String },
+    /// Give it its own look back
+    Off { app: String },
+    /// Build Vencord with the tauBridge plugin, so Discord shows in the shell
+    Plugin,
+    /// Set up the apps that wear the theme and are not set up yet; runs at login
+    Sync,
+}
+
+#[derive(Subcommand)]
 enum ShellAction {
     Toggle {
         part: String,
@@ -112,6 +132,21 @@ fn main() {
         Command::Form { name: Some(name) } => commands::form_set(&paths, &name, &mut out),
         Command::Layout { name: None } => commands::layout_show(&paths, &mut out),
         Command::Layout { name: Some(name) } => commands::layout_set(&paths, &name, &mut out),
+        Command::Apps {
+            action: None | Some(AppsAction::List),
+        } => apps::list(&paths, &mut out),
+        Command::Apps {
+            action: Some(AppsAction::On { app }),
+        } => apps::App::named(&app).and_then(|app| apps::switch(&paths, app, true, &mut out)),
+        Command::Apps {
+            action: Some(AppsAction::Off { app }),
+        } => apps::App::named(&app).and_then(|app| apps::switch(&paths, app, false, &mut out)),
+        Command::Apps {
+            action: Some(AppsAction::Plugin),
+        } => apps::plugin(&paths, &mut out),
+        Command::Apps {
+            action: Some(AppsAction::Sync),
+        } => apps::sync(&paths, &mut out),
         Command::Canvas { action } => commands::canvas(match action {
             CanvasAction::Pan { dx, dy, monitor } => tau_ipc::CanvasCall::Pan { dx, dy, monitor },
             CanvasAction::LookAt { x, y } => tau_ipc::CanvasCall::LookAt { x, y, monitor: None },

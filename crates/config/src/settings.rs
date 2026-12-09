@@ -74,6 +74,31 @@ pub struct Settings {
     pub game_mode: GameMode,
     pub weather: Weather,
     pub batteries: Batteries,
+    pub apps: AppThemes,
+}
+
+/// Which apps wear the theme: their own theme files are written and switched on by
+/// `tau theme`. All off until someone picks them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct AppThemes {
+    pub spotify: bool,
+    pub discord: bool,
+    pub steam: bool,
+}
+
+impl AppThemes {
+    pub const NAMES: [&'static str; 3] = ["spotify", "discord", "steam"];
+
+    /// Whether the app by that name wears the theme. False for a name that is none.
+    pub fn on(&self, name: &str) -> bool {
+        match name {
+            "spotify" => self.spotify,
+            "discord" => self.discord,
+            "steam" => self.steam,
+            _ => false,
+        }
+    }
 }
 
 /// When the batteries of headsets, mice and controllers warn, and how the bar shows them.
@@ -198,6 +223,7 @@ impl Default for Settings {
             game_mode: GameMode::default(),
             weather: Weather::default(),
             batteries: Batteries::default(),
+            apps: AppThemes::default(),
         }
     }
 }
@@ -380,6 +406,22 @@ mod tests {
         assert_eq!(settings.theme, "nebula");
         assert_eq!(settings.layout, Layout::Canvas);
         assert!(settings.game_mode.auto);
+        assert_eq!(
+            settings.apps,
+            AppThemes::default(),
+            "no app wears the theme unasked"
+        );
+    }
+
+    #[test]
+    fn app_themes_are_switched_one_by_one() {
+        let path = temp("apps");
+        Settings::set(&path, "apps.spotify", true).unwrap();
+        let apps = Settings::load(&path).unwrap().apps;
+        assert!(apps.on("spotify") && !apps.on("discord") && !apps.on("steam"));
+        assert!(!apps.on("nope"));
+        Settings::set(&path, "apps.spotify", false).unwrap();
+        assert!(!Settings::load(&path).unwrap().apps.spotify);
     }
 
     #[test]

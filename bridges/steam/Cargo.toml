@@ -2,6 +2,8 @@
 name = "tau-bridge-steam"
 version.workspace = true
 edition.workspace = true
-description = "Steam in the shell"
+description = "The Steam library in the launcher"
 
 [dependencies]
+serde_json.workspace = true
+tau-ipc = { path = "../../crates/ipc" }

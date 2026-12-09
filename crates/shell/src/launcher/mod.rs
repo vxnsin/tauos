@@ -3,6 +3,7 @@
 //! finds files …) and the rows below are that mode's. Super+Space opens it, Escape or
 //! Super+Space again closes it.
 
+pub mod bridges;
 pub mod calc;
 pub mod fuzzy;
 pub mod query;
@@ -23,6 +24,7 @@ use tau_ui::drawer::{Edge, Shape, Slide, drawer};
 use tau_ui::widget::{app_tile, field, hint, icon};
 use tau_ui::{Element, Look, control, font, icon_size, padding, radius, size, style};
 
+use self::bridges::Extras;
 use self::query::Kind;
 use self::rows::{Act, Host, Lead, Open, Row, Tint};
 use self::wall::Wall;
@@ -83,6 +85,12 @@ pub struct Launcher {
     rows: Vec<Row>,
     /// The wallpapers, while that mode is on.
     wall: Option<Wall>,
+    /// What the app bridges said when the launcher opened.
+    extras: Extras,
+    /// What the last search of Spotify found, whether one is on its way, and its number.
+    music: Result<Vec<tau_ipc::Item>, String>,
+    searching_music: bool,
+    music_search: u64,
     /// Off for a made-up launcher, which must not start anything on the machine it is
     /// shown on.
     real: bool,
@@ -106,6 +114,10 @@ pub enum Message {
     Windows(Vec<Open>),
     /// A search for files came back.
     Found(u64, Vec<(PathBuf, bool)>),
+    /// The app bridges said what they have.
+    Extras(Box<Extras>),
+    /// A search of Spotify came back; None when a newer one replaced it.
+    Music(u64, Option<Result<Vec<tau_ipc::Item>, String>>),
     /// Left or right, which only the wallpapers use.
     Side(i32),
     /// A wallpaper's small picture was read.
@@ -140,6 +152,8 @@ pub enum Action {
     Resize,
     /// Put that behind the windows, and remember it.
     Wallpaper(wallpaper::State),
+    /// Search Spotify apart from the drawing; the answer comes back as [`Message::Music`].
+    SearchMusic(u64, String),
 }
 
 /// Puts the typing into the search field.
@@ -251,6 +265,10 @@ impl Launcher {
             armed: None,
             rows: Vec::new(),
             wall: None,
+            extras: Extras::default(),
+            music: Ok(Vec::new()),
+            searching_music: false,
+            music_search: 0,
             real: false,
         };
         launcher.fill();
@@ -328,7 +346,38 @@ impl Launcher {
     fn fill(&mut self) {
         let (kind, rest) = query::parse(&self.query);
         self.rows = match kind {
-            Kind::Apps => rows::apps(&rest, &self.apps, &self.usage, &self.windows),
+            Kind::Apps => {
+                let mut found = rows::apps(&rest, &self.apps, &self.usage, &self.windows);
+                // the games of the library are programs too, once a name is typed
+                if !rest.is_empty()
+                    && let Some(games) = &self.extras.games
+                {
+                    found.extend(bridges::games(&rest, games).into_iter().take(4));
+                }
+                found
+            }
+            Kind::Spotify => bridges::spotify(
+                &rest,
+                self.extras.playback.as_ref(),
+                &self.music,
+                self.searching_music,
+            ),
+            Kind::Discord => bridges::discord(&rest, self.extras.discord.as_ref(), &self.extras.contacts),
+            Kind::Games => match &self.extras.games {
+                Some(games) if games.is_empty() => {
+                    vec![Row::info(
+                        "sports_esports",
+                        "no games installed",
+                        "the Steam library is empty",
+                    )]
+                }
+                Some(games) => bridges::games(&rest, games),
+                None => vec![Row::info(
+                    "sports_esports",
+                    "Steam is not connected",
+                    "tau apps on steam sets it up",
+                )],
+            },
             Kind::Calculator => rows::calculator(&rest),
             Kind::Commands => rows::commands(&rest),
             Kind::Power => rows::power(&rest),
@@ -473,12 +522,33 @@ impl Launcher {
                 self.start(line);
                 Action::Close
             }
+            Act::Bridge(ask) => {
+                if self.real {
+                    std::thread::spawn(move || {
+                        if let Err(err) = ask.send() {
+                            eprintln!("tau-shell: {err}");
+                        }
+                    });
+                }
+                Action::Close
+            }
         }
     }
 
     /// Starts a search for files when what is typed asks for one.
     fn sought(&mut self) -> Action {
         let (kind, rest) = query::parse(&self.query);
+        if kind == Kind::Spotify {
+            self.music_search += 1;
+            self.music = Ok(Vec::new());
+            self.searching_music = !rest.is_empty() && self.extras.playback.is_some();
+            self.fill();
+            return if self.searching_music {
+                Action::SearchMusic(self.music_search, rest)
+            } else {
+                Action::None
+            };
+        }
         if kind != Kind::Files {
             return Action::None;
         }
@@ -594,6 +664,22 @@ impl Launcher {
                     self.fill();
                 }
             }
+            Message::Extras(extras) => {
+                self.extras = *extras;
+                self.fill();
+                // a search typed before the bridges answered goes out now
+                if self.kind() == Kind::Spotify && !self.searching_music {
+                    return self.sought();
+                }
+            }
+            Message::Music(search, Some(found)) => {
+                if search == self.music_search {
+                    self.music = found;
+                    self.searching_music = false;
+                    self.fill();
+                }
+            }
+            Message::Music(_, None) => {}
         }
         Action::None
     }

@@ -1,0 +1,195 @@
+/**
+ * @name tauOS
+ * @description tauOS {{name}} ({{form}}) for Vesktop, built on midnight. Written by `tau theme`.
+ * @author vxnsin
+ * @version 1.0.0
+ * @source https://github.com/vxnsin/tauos
+*/
+
+/* midnight by refact0r: https://github.com/refact0r/midnight-discord
+   Imported from its hosted build, so fixes for Discord updates arrive by themselves.
+   Below, midnight's variables get the tones of the tauOS theme.
+
+   MIT License
+
+   Copyright (c) 2025 refact0r
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE. */
+@import url('https://refact0r.github.io/midnight-discord/build/midnight.css');
+
+body {
+    --font: '{{fonts.ui}}';
+    --code-font: '{{fonts.mono}}';
+    font-weight: 400;
+
+    --gap: 10px;
+    --divider-thickness: 3px;
+    --border-thickness: 1px;
+
+    --animations: on;
+    --list-item-transition: 0.2s ease;
+    --dms-icon-svg-transition: 0.4s ease;
+    --border-hover-transition: 0.2s ease;
+
+    --top-bar-height: var(--gap);
+    --top-bar-button-position: titlebar;
+    --top-bar-title-position: off;
+    --subtle-top-bar-title: off;
+
+    /* Hyprland draws no window controls */
+    --custom-window-controls: off;
+    --window-control-size: 14px;
+
+    --custom-dms-icon: off;
+    --dms-icon-svg-url: url('');
+    --dms-icon-svg-size: 90%;
+    --dms-icon-color-before: var(--icon-subtle);
+    --dms-icon-color-after: var(--white);
+    --custom-dms-background: off;
+    --dms-background-image-url: url('');
+    --dms-background-image-size: cover;
+    --dms-background-color: linear-gradient(70deg, var(--accent-3), var(--purple-2));
+
+    --background-image: off;
+    --background-image-url: url('');
+
+    --transparency-tweaks: off;
+    --remove-bg-layer: off;
+    --panel-blur: off;
+    --blur-amount: 12px;
+    --bg-floating: var(--bg-3);
+
+    --custom-chatbar: off;
+    --chatbar-height: 47px;
+
+    --small-user-panel: on;
+}
+
+:root {
+    --colors: on;
+
+    --text-0: {{tones.onPrimary}};
+    --text-1: {{tones.text|lighten:30}};
+    --text-2: {{tones.text}};
+    --text-3: {{tones.text|mix:tones.dim:35}};
+    --text-4: {{tones.dim}};
+    --text-5: {{tones.dim|mix:tones.outline:55}};
+
+    /* bg-4 the panels, bg-3 the base between them */
+    --bg-1: {{tones.highest}};
+    --bg-2: {{tones.high}};
+    --bg-3: {{look.base}};
+    --bg-4: {{look.face}};
+    --hover: {{tones.text|alpha:14}};
+    --active: {{tones.secondaryContainer}};
+    --active-2: {{tones.secondaryContainer|lighten:8}};
+    --message-hover: {{tones.text|alpha:0a}};
+
+    --accent-1: {{tones.primary}};
+    --accent-2: {{tones.primary}};
+    --accent-3: {{tones.primary}};
+    --accent-4: {{tones.onPrimaryContainer}};
+    --accent-5: {{tones.primary|darken:12}};
+    --accent-new: var(--red-2);
+    --mention: linear-gradient(to right, color-mix(in hsl, var(--accent-2), transparent 86%) 40%, transparent);
+    --mention-hover: linear-gradient(to right, color-mix(in hsl, var(--accent-2), transparent 92%) 40%, transparent);
+    --reply: linear-gradient(to right, color-mix(in hsl, var(--text-3), transparent 90%) 40%, transparent);
+    --reply-hover: linear-gradient(to right, color-mix(in hsl, var(--text-3), transparent 95%) 40%, transparent);
+
+    --online: var(--green-2);
+    --dnd: var(--red-2);
+    --idle: var(--yellow-2);
+    --streaming: var(--purple-2);
+    --offline: var(--text-5);
+
+    /* the soft form's rim around panels; in the flat form it is the panel's own color */
+    --border-light: {{look.rim}};
+    --border: {{look.rim}};
+    --border-hover: {{tones.outline}};
+    --button-border: {{tones.text|alpha:14}};
+
+    --red-1: {{tones.error|lighten:12}};
+    --red-2: {{tones.error}};
+    --red-3: {{tones.error|darken:8}};
+    --red-4: {{tones.error|darken:16}};
+    --red-5: {{tones.error|darken:24}};
+
+    --green-1: {{tones.ok|lighten:12}};
+    --green-2: {{tones.ok}};
+    --green-3: {{tones.ok|darken:8}};
+    --green-4: {{tones.ok|darken:16}};
+    --green-5: {{tones.ok|darken:24}};
+
+    --blue-1: {{ansi.14}};
+    --blue-2: {{ansi.6}};
+    --blue-3: {{ansi.6|darken:8}};
+    --blue-4: {{ansi.6|darken:16}};
+    --blue-5: {{ansi.6|darken:24}};
+
+    --yellow-1: {{colors.warn|lighten:12}};
+    --yellow-2: {{colors.warn}};
+    --yellow-3: {{colors.warn|darken:8}};
+    --yellow-4: {{colors.warn|darken:16}};
+    --yellow-5: {{colors.warn|darken:24}};
+
+    --purple-1: {{tones.tertiary|lighten:12}};
+    --purple-2: {{tones.tertiary}};
+    --purple-3: {{tones.tertiary|darken:8}};
+    --purple-4: {{tones.tertiary|darken:16}};
+    --purple-5: {{tones.tertiary|darken:24}};
+}
+
+:root,
+body,
+.theme-dark,
+.theme-light {
+    --radius-lg: {{look.radius}};
+    --radius-md: 14px;
+}
+
+/* Inputs, code and cards one step above the panel they sit in */
+@container root style(--colors: on) {
+    body,
+    .theme-dark:not(.custom-user-profile-theme),
+    .theme-light:not(.custom-user-profile-theme) {
+        --background-code: {{tones.container}};
+        --background-surface-high: {{tones.container}};
+        --background-surface-higher: {{tones.container}};
+        --background-surface-highest: {{tones.container}};
+        --bg-surface-raised: {{tones.container}};
+        --bg-surface-overlay-tmp: {{tones.container}};
+        --card-background-default: {{tones.container}};
+        --input-background-default: {{tones.container}};
+        --chat-background-default: {{tones.container}};
+        --channeltextarea-background: {{tones.container}};
+        --user-profile-toolbar-background: {{tones.container}};
+    }
+}
+
+/* The message box is a pill that sinks in, like the shell's fields */
+[class*="channelTextArea_"] > [class*="scrollableContainer_"] {
+    border-radius: 22px;
+    box-shadow: {{look.hollow}};
+}
+
+/* Menus and popouts rise like the shell's cards */
+[class*="menu_"],
+[class*="popout_"] {
+    box-shadow: {{look.lift}} !important;
+}

@@ -64,6 +64,20 @@ impl Paths {
     pub fn template_dirs(&self) -> Vec<PathBuf> {
         vec![self.config.join("templates"), self.data.join("templates")]
     }
+
+    /// What the Spotify bridge and the extension inside Spotify prove themselves with.
+    pub fn spotify_token(&self) -> PathBuf {
+        self.state.join("spotify-bridge.token")
+    }
+
+    /// The templates of an app's own theme, like Spotify's. They mirror the home folder
+    /// as the other templates do, and are only rendered while the app wears the theme.
+    pub fn app_theme_dirs(&self, app: &str) -> Vec<PathBuf> {
+        vec![
+            self.config.join("app-themes").join(app),
+            self.data.join("app-themes").join(app),
+        ]
+    }
 }
 
 #[cfg(test)]

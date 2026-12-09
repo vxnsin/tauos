@@ -7,8 +7,8 @@ use chrono::{Local, Timelike};
 use iced::futures::Stream;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use tau_ipc::{
-    BatteryCall, BatteryEvent, Client, Connection, Endpoint, GoxlrCall, GoxlrEvent, Mixer, Peripheral,
-    ShellCall, ShellEvent,
+    BatteryCall, BatteryEvent, Client, Connection, Discord, DiscordCall, DiscordEvent, Endpoint, GoxlrCall,
+    GoxlrEvent, Mixer, Peripheral, ShellCall, ShellEvent,
 };
 
 /// How this machine reaches the network.
@@ -45,6 +45,8 @@ pub enum Event {
     Peripherals(Vec<Peripheral>),
     /// The GoXLR, or None while there is none or its utility does not run.
     Goxlr(Option<Mixer>),
+    /// Discord's voice channel and the call that rings, as its bridge says.
+    Discord(Discord),
     /// Something asked the shell to open, close or reload.
     Call(ShellCall),
 }
@@ -88,6 +90,28 @@ fn goxlr(to: &UnboundedSender<Event>) {
                 }
             }
             if to.unbounded_send(Event::Goxlr(None)).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(10));
+    }
+}
+
+/// Follows the Discord bridge the same way.
+fn discord(to: &UnboundedSender<Event>) {
+    loop {
+        if let Ok(mut bridge) = Client::<DiscordCall, DiscordEvent>::connect(Endpoint::Discord)
+            && let Ok(now) = bridge.call::<Discord>(DiscordCall::State)
+        {
+            if to.unbounded_send(Event::Discord(now)).is_err() {
+                return;
+            }
+            while let Ok(DiscordEvent::Changed(now)) = bridge.event() {
+                if to.unbounded_send(Event::Discord(now)).is_err() {
+                    return;
+                }
+            }
+            if to.unbounded_send(Event::Discord(Discord::default())).is_err() {
                 return;
             }
         }
@@ -274,6 +298,8 @@ pub fn feed() -> impl Stream<Item = Event> {
     std::thread::spawn(move || batteries(&for_batteries));
     let for_goxlr = to.clone();
     std::thread::spawn(move || goxlr(&for_goxlr));
+    let for_discord = to.clone();
+    std::thread::spawn(move || discord(&for_discord));
     let (nudge, nudged) = std::sync::mpsc::channel();
     std::thread::spawn(move || sound(&nudge));
     std::thread::spawn(move || watch(&to, &nudged));

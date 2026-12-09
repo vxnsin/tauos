@@ -191,6 +191,34 @@ mod tests {
         );
         assert!(wrong.is_err());
 
+        // the TauOS theme of an app is there only when picked
+        let themed = |versions: &[(&str, &str)]| {
+            packages(
+                &Plan::new(
+                    Answers {
+                        programs: vec!["spotify".into(), "vesktop".into(), "millennium".into()],
+                        versions: versions
+                            .iter()
+                            .map(|(a, b)| (a.to_string(), b.to_string()))
+                            .collect(),
+                        ..answers()
+                    },
+                    &system(),
+                    UUID,
+                )
+                .unwrap(),
+            )
+        };
+        let plain = themed(&[]);
+        assert!(has(&plain, "spotify-launcher") && has(&plain, "vesktop") && has(&plain, "millennium"));
+        assert!(
+            !plain
+                .iter()
+                .any(|package| ["tau-spotify", "tau-discord", "tau-steam"].contains(&package.as_str()))
+        );
+        let tau = themed(&[("spotify", "tau"), ("vesktop", "tau"), ("millennium", "tau")]);
+        assert!(has(&tau, "tau-spotify") && has(&tau, "tau-discord") && has(&tau, "tau-steam"));
+
         // an AMD card gets moving wallpapers, NVIDIA does not yet
         assert!(has(&for_gpu(Gpu::Amd, true), "glint"));
         assert!(!has(&for_gpu(Gpu::Nvidia, true), "glint"));

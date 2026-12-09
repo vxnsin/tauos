@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+serde_json.workspace = true
 tau-config = { path = "../config" }
 tau-hardware = { path = "../hardware" }
 tau-ipc = { path = "../ipc" }

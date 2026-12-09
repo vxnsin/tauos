@@ -2,7 +2,7 @@
 # Written by tauos-forge from distro/packages.toml. Edit that file, not this one.
 
 pkgbase=tau
-pkgname=(tau-apps tau-bridges tau-desktop tauos-install)
+pkgname=(tau-apps tau-bridges tau-desktop tau-discord tau-spotify tau-steam tauos-install)
 pkgver=0.1.0
 pkgrel=1
 arch=(x86_64 aarch64)
@@ -40,10 +40,10 @@ package_tau-apps() {
 }
 
 package_tau-bridges() {
-  pkgdesc="Discord, Steam, Spotify, the GoXLR and the batteries of headsets and mice in the TauOS desktop"
+  pkgdesc="The GoXLR and the batteries of headsets and mice in the TauOS desktop"
   depends=(tau-desktop)
   cd "tauos-$pkgver"
-  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-discord target/release/tau-bridge-steam target/release/tau-bridge-spotify target/release/tau-bridge-goxlr target/release/tau-bridge-battery
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-goxlr target/release/tau-bridge-battery
 }
 
 package_tau-desktop() {
@@ -52,8 +52,35 @@ package_tau-desktop() {
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau target/release/taud target/release/tau-shell target/release/tau-canvas target/release/tau-session target/release/tau-greeter
   install -d "$pkgdir/usr/share/tau"
-  cp -r themes templates hypr skel "$pkgdir/usr/share/tau/"
+  cp -r --parents themes templates hypr skel "$pkgdir/usr/share/tau/"
   install -Dm0644 -t "$pkgdir/usr/lib/systemd/system/" distro/units/tau-hardware.service
+}
+
+package_tau-discord() {
+  pkgdesc="Discord in the TauOS desktop: a Vesktop theme, calls and messages in the shell"
+  depends=(tau-desktop vesktop git pnpm)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-discord
+  install -d "$pkgdir/usr/share/tau"
+  cp -r --parents app-themes/discord bridges/discord/vencord "$pkgdir/usr/share/tau/"
+}
+
+package_tau-spotify() {
+  pkgdesc="Spotify in the TauOS desktop: a Spicetify theme and the launcher's player"
+  depends=(tau-desktop spicetify-cli)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-spotify
+  install -d "$pkgdir/usr/share/tau"
+  cp -r --parents app-themes/spotify "$pkgdir/usr/share/tau/"
+}
+
+package_tau-steam() {
+  pkgdesc="Steam in the TauOS desktop: a Millennium theme and the library in the launcher"
+  depends=(tau-desktop millennium)
+  cd "tauos-$pkgver"
+  install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tau-bridge-steam
+  install -d "$pkgdir/usr/share/tau"
+  cp -r --parents app-themes/steam "$pkgdir/usr/share/tau/"
 }
 
 package_tauos-install() {
@@ -62,5 +89,5 @@ package_tauos-install() {
   cd "tauos-$pkgver"
   install -Dm0755 -t "$pkgdir/usr/bin/" target/release/tauos-install
   install -d "$pkgdir/usr/share/tau"
-  cp -r installer-icons "$pkgdir/usr/share/tau/"
+  cp -r --parents installer-icons "$pkgdir/usr/share/tau/"
 }

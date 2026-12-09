@@ -25,11 +25,30 @@ bins = ["tau-settings", "tau-files", "tau-term", "tau-media", "tau-wallpapers", 
 depends = ["tau-desktop"]
 
 [package.tau-bridges]
-description = "Discord, Steam, Spotify, the GoXLR and the batteries of headsets and mice in the TauOS desktop"
-bins = [
-    "tau-bridge-discord", "tau-bridge-steam", "tau-bridge-spotify", "tau-bridge-goxlr", "tau-bridge-battery",
-]
+description = "The GoXLR and the batteries of headsets and mice in the TauOS desktop"
+bins = ["tau-bridge-goxlr", "tau-bridge-battery"]
 depends = ["tau-desktop"]
+
+# The app integrations: each its bridge and the app's theme in the TauOS colors.
+# Installed, they are still off until `tau apps on <app>` or the installer turns them on.
+[package.tau-spotify]
+description = "Spotify in the TauOS desktop: a Spicetify theme and the launcher's player"
+bins = ["tau-bridge-spotify"]
+share = ["app-themes/spotify"]
+depends = ["tau-desktop", "spicetify-cli"]
+
+[package.tau-discord]
+description = "Discord in the TauOS desktop: a Vesktop theme, calls and messages in the shell"
+bins = ["tau-bridge-discord"]
+share = ["app-themes/discord", "bridges/discord/vencord"]
+# the Vencord plugin is built into a Vencord of its own by `tau apps plugin`
+depends = ["tau-desktop", "vesktop", "git", "pnpm"]
+
+[package.tau-steam]
+description = "Steam in the TauOS desktop: a Millennium theme and the library in the launcher"
+bins = ["tau-bridge-steam"]
+share = ["app-themes/steam"]
+depends = ["tau-desktop", "millennium"]
 
 [package.tauos-install]
 description = "The TauOS installer"

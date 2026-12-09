@@ -1,0 +1,27 @@
+/* tauOS {{name}} ({{form}}) for Steam. Written by `tau theme`, edit the template.
+   tau.css and the other files only use these variables. */
+:root {
+  --tau-bg: {{look.base}};
+  --tau-surface: {{look.face}};
+  --tau-surface2: {{tones.container}};
+  --tau-high: {{tones.high}};
+  --tau-highest: {{tones.highest}};
+  --tau-primary: {{tones.primary}};
+  --tau-primary-hi: {{tones.onPrimaryContainer}};
+  --tau-on-primary: {{tones.onPrimary}};
+  --tau-pc: {{tones.primaryContainer}};
+  --tau-sc: {{tones.secondaryContainer}};
+  --tau-secondary: {{tones.primary}};
+  --tau-text: {{tones.text}};
+  --tau-text-dim: {{tones.dim}};
+  --tau-muted: {{tones.dim|mix:tones.outline:45}};
+  --tau-frame: {{tones.outline}};
+  --tau-danger: {{tones.error}};
+  --tau-warn: {{colors.warn}};
+  --tau-ok: {{tones.ok}};
+
+  --tau-radius: {{look.radius}};
+  --tau-lift: {{look.lift}};
+  --tau-font: "{{fonts.ui}}", sans-serif;
+  --tau-mono: "{{fonts.mono}}", monospace;
+}

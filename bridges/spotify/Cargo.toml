@@ -2,6 +2,12 @@
 name = "tau-bridge-spotify"
 version.workspace = true
 edition.workspace = true
-description = "Spotify in the shell"
+description = "Spotify in the shell and the launcher"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tau-config = { path = "../../crates/config" }
+tau-ipc = { path = "../../crates/ipc" }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+zbus = "5"

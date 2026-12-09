@@ -66,8 +66,9 @@ check() {{
         ));
         if !package.share.is_empty() {
             out.push_str("  install -d \"$pkgdir/usr/share/tau\"\n");
+            // with --parents a folder like app-themes/spotify keeps its place
             out.push_str(&format!(
-                "  cp -r {} \"$pkgdir/usr/share/tau/\"\n",
+                "  cp -r --parents {} \"$pkgdir/usr/share/tau/\"\n",
                 package.share.join(" ")
             ));
         }

@@ -1,7 +1,8 @@
 //! What is typed says which mode the launcher is in: a sign or a word in front, and the
 //! rest is for that mode.
 
-/// The modes there are, in the order Tab goes through them.
+/// The modes there are, in the order Tab goes through them. The ones of the app bridges
+/// come last and are left out of that round: they are typed, or picked among the commands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Apps,
@@ -12,6 +13,9 @@ pub enum Kind {
     Ssh,
     Web,
     Wallpapers,
+    Spotify,
+    Discord,
+    Games,
 }
 
 impl Kind {
@@ -37,6 +41,9 @@ impl Kind {
             Kind::Ssh => "ssh ",
             Kind::Web => "?",
             Kind::Wallpapers => "wall",
+            Kind::Spotify => "sp ",
+            Kind::Discord => "dc ",
+            Kind::Games => "game ",
         }
     }
 
@@ -51,6 +58,9 @@ impl Kind {
             Kind::Ssh => "ssh",
             Kind::Web => "web search",
             Kind::Wallpapers => "wallpapers",
+            Kind::Spotify => "spotify",
+            Kind::Discord => "discord",
+            Kind::Games => "games",
         }
     }
 
@@ -65,6 +75,9 @@ impl Kind {
             Kind::Ssh => "dns",
             Kind::Web => "travel_explore",
             Kind::Wallpapers => "wallpaper",
+            Kind::Spotify => "music_note",
+            Kind::Discord => "forum",
+            Kind::Games => "sports_esports",
         }
     }
 }
@@ -88,7 +101,14 @@ pub fn parse(query: &str) -> (Kind, String) {
         return (*kind, query[first.len_utf8()..].trim().to_string());
     }
     // a word mode needs its word and a space; a word alone still searches the apps
-    for (word, kind) in [("wall ", Kind::Wallpapers), ("ssh ", Kind::Ssh)] {
+    let words = [
+        ("wall ", Kind::Wallpapers),
+        ("ssh ", Kind::Ssh),
+        ("sp ", Kind::Spotify),
+        ("dc ", Kind::Discord),
+        ("game ", Kind::Games),
+    ];
+    for (word, kind) in words {
         if query.len() >= word.len() && query[..word.len()].eq_ignore_ascii_case(word) {
             return (kind, query[word.len()..].trim().to_string());
         }
@@ -128,6 +148,10 @@ mod tests {
         // the word alone, or as the start of another, is a search for apps
         assert_eq!(parse("ssh"), (Kind::Apps, "ssh".to_string()));
         assert_eq!(parse("wallet"), (Kind::Apps, "wallet".to_string()));
+        assert_eq!(parse("sp daft punk"), (Kind::Spotify, "daft punk".to_string()));
+        assert_eq!(parse("dc ana: hi"), (Kind::Discord, "ana: hi".to_string()));
+        assert_eq!(parse("game "), (Kind::Games, String::new()));
+        assert_eq!(parse("spy"), (Kind::Apps, "spy".to_string()));
     }
 
     #[test]

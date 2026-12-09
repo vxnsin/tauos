@@ -28,6 +28,19 @@ const fn version(id: &'static str, name: &'static str, packages: &'static [&'sta
     Version { id, name, packages }
 }
 
+/// The versions of an app that can wear the TauOS theme: without it first, so that it is
+/// only there when picked.
+pub const NO_THEME: &str = "plain";
+pub const TAU_THEME: &str = "tau";
+
+/// The programs that can wear the TauOS theme, by their id here and their name in the
+/// `[apps]` part of tau.toml.
+pub const THEMED: &[(&str, &str)] = &[
+    ("spotify", "spotify"),
+    ("vesktop", "discord"),
+    ("millennium", "steam"),
+];
+
 const fn with_versions(program: Program, versions: &'static [Version]) -> Program {
     Program { versions, ..program }
 }
@@ -140,11 +153,17 @@ pub const GROUPS: &[Group] = &[
                 "Minecraft, with mods and several installs.",
                 &["prismlauncher"],
             ),
-            program(
-                "millennium",
-                "Millennium",
-                "Themes and plugins for Steam. After Steam's first start, run once: millennium-link",
-                &["millennium"],
+            with_versions(
+                program(
+                    "millennium",
+                    "Millennium",
+                    "Themes and plugins for Steam. With the TauOS theme, the library is in the launcher too.",
+                    &["millennium"],
+                ),
+                &[
+                    version(NO_THEME, "No theme", &["millennium"]),
+                    version(TAU_THEME, "TauOS theme", &["millennium", "tau-steam"]),
+                ],
             ),
             program(
                 "lact",
@@ -181,11 +200,17 @@ pub const GROUPS: &[Group] = &[
         name: "Talk",
         programs: &[
             program("discord", "Discord", "Voice and chat.", &["discord"]),
-            program(
-                "vesktop",
-                "Vesktop",
-                "Discord with themes and plugins, and screen sharing with sound.",
-                &["vesktop"],
+            with_versions(
+                program(
+                    "vesktop",
+                    "Vesktop",
+                    "Discord with themes and plugins, and screen sharing with sound. With the TauOS theme, calls and messages show in the shell.",
+                    &["vesktop"],
+                ),
+                &[
+                    version(NO_THEME, "No theme", &["vesktop"]),
+                    version(TAU_THEME, "TauOS theme", &["vesktop", "tau-discord"]),
+                ],
             ),
             program("telegram", "Telegram", "Messenger.", &["telegram-desktop"]),
             program("signal", "Signal", "Messenger, encrypted.", &["signal-desktop"]),
@@ -194,17 +219,17 @@ pub const GROUPS: &[Group] = &[
     Group {
         name: "Music and video",
         programs: &[
-            program(
-                "spotify",
-                "Spotify",
-                "Music. It downloads itself at its first start.",
-                &["spotify-launcher"],
-            ),
-            program(
-                "spicetify",
-                "Spicetify",
-                "Themes and extensions for Spotify. After Spotify's first start, run once: spicetify backup apply",
-                &["spotify-launcher", "spicetify-cli"],
+            with_versions(
+                program(
+                    "spotify",
+                    "Spotify",
+                    "Music. It downloads itself at its first start. With the TauOS theme, the launcher plays and searches it.",
+                    &["spotify-launcher"],
+                ),
+                &[
+                    version(NO_THEME, "No theme", &["spotify-launcher"]),
+                    version(TAU_THEME, "TauOS theme", &["spotify-launcher", "tau-spotify"]),
+                ],
             ),
             program("mpv", "mpv", "Plays every video file.", &["mpv"]),
             program(

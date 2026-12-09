@@ -454,7 +454,11 @@ mod surfaces {
                     let asked = Task::perform(tau_ui::time::apart(launcher::windows), |windows| {
                         Message::Launcher(launcher::Message::Windows(windows.unwrap_or_default()))
                     });
-                    other = Task::batch([other, asked]);
+                    // and what Spotify, Discord and Steam have, of their bridges
+                    let extras = Task::perform(tau_ui::time::apart(launcher::bridges::extras), |extras| {
+                        Message::Launcher(launcher::Message::Extras(Box::new(extras.unwrap_or_default())))
+                    });
+                    other = Task::batch([other, asked, extras]);
                     let none = Margin {
                         top: 0,
                         right: 0,
@@ -1074,6 +1078,10 @@ mod surfaces {
                                 Message::Launcher(launcher::Message::Found(search, found.unwrap_or_default()))
                             })
                         }
+                        Some(launcher::Action::SearchMusic(search, words)) => Task::perform(
+                            tau_ui::time::apart(move || launcher::bridges::search(search, words)),
+                            move |found| Message::Launcher(launcher::Message::Music(search, found.flatten())),
+                        ),
                         // the wallpapers need more room, and their pictures read small
                         Some(launcher::Action::Walls(pictures)) => Task::batch([
                             self.resize_launcher(),
