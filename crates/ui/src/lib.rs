@@ -18,7 +18,7 @@ pub mod widget;
 
 pub use look::mix;
 pub use look::{DISABLED, HOVER, PRESS, SCRIM, TEXT_ON_ERROR_CONTAINER, TEXT_ON_OK};
-pub use look::{Look, control, frame, icon_size, motion, padding, radius, size, space};
+pub use look::{Form, Look, control, frame, icon_size, motion, padding, radius, size, space};
 
 /// An iced element drawn with the TauOS look.
 pub type Element<'a, Message> = iced::Element<'a, Message, Look>;

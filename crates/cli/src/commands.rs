@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use tau_config::{Layout, Paths, Settings};
+use tau_config::{Form, Layout, Paths, Settings};
 use tau_ipc::{
     CanvasCall, Client, DaemonCall, DaemonEvent, Endpoint, Error as IpcError, Part, ShellCall, ShellEvent,
 };
@@ -48,14 +48,31 @@ pub fn theme_set(paths: &Paths, id: &str, out: &mut impl Write) -> Result {
     writeln!(out, "theme {id}, {} files written", written.len()).map_err(text)
 }
 
+pub fn form_show(paths: &Paths, out: &mut impl Write) -> Result {
+    let settings = Settings::load(&paths.settings()).map_err(text)?;
+    writeln!(out, "{}", settings.form.name()).map_err(text)
+}
+
+pub fn form_set(paths: &Paths, name: &str, out: &mut impl Write) -> Result {
+    let form = Form::from_name(name).ok_or_else(|| {
+        let all: Vec<&str> = Form::ALL.iter().map(|form| form.name()).collect();
+        format!("no form \"{name}\", there is {}", all.join(", "))
+    })?;
+    Settings::set(&paths.settings(), "form", form.name()).map_err(text)?;
+    tell_shell(ShellCall::Reload, true)?;
+    writeln!(out, "form {}", form.name()).map_err(text)
+}
+
 pub fn layout_show(paths: &Paths, out: &mut impl Write) -> Result {
     let settings = Settings::load(&paths.settings()).map_err(text)?;
     writeln!(out, "{}", settings.layout.name()).map_err(text)
 }
 
 pub fn layout_set(paths: &Paths, name: &str, out: &mut impl Write) -> Result {
+    // the infinite canvas is the one layout TauOS runs
     let layout = Layout::from_name(name)
-        .ok_or_else(|| format!("no layout \"{name}\", there is tile, canvas and desk"))?;
+        .filter(|layout| *layout == Layout::Canvas)
+        .ok_or_else(|| format!("no layout \"{name}\", TauOS has only canvas"))?;
     Settings::set(&paths.settings(), "layout", layout.name()).map_err(text)?;
     tell_daemon(DaemonCall::SetLayout(layout))?;
     writeln!(out, "layout {}", layout.name()).map_err(text)
@@ -275,14 +292,16 @@ mod tests {
     #[test]
     fn layouts() {
         let (root, paths) = setup("layout");
-        assert_eq!(run(|out| layout_show(&paths, out)).unwrap(), "tile\n");
+        assert_eq!(run(|out| layout_show(&paths, out)).unwrap(), "canvas\n");
         assert_eq!(
             run(|out| layout_set(&paths, "canvas", out)).unwrap(),
             "layout canvas\n"
         );
         assert_eq!(run(|out| layout_show(&paths, out)).unwrap(), "canvas\n");
         let err = run(|out| layout_set(&paths, "cube", out)).unwrap_err();
-        assert_eq!(err, "no layout \"cube\", there is tile, canvas and desk");
+        assert_eq!(err, "no layout \"cube\", TauOS has only canvas");
+        let err = run(|out| layout_set(&paths, "tile", out)).unwrap_err();
+        assert_eq!(err, "no layout \"tile\", TauOS has only canvas");
         std::fs::remove_dir_all(root).unwrap();
     }
 

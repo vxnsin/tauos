@@ -10,6 +10,8 @@ serde.workspace = true
 toml.workspace = true
 iced.workspace = true
 image.workspace = true
+# Arch's AppStream icons are JPEG XL
+jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 tau-config = { path = "../../crates/config" }
 tau-hardware = { path = "../../crates/hardware" }
 tau-hypr = { path = "../../crates/hypr" }

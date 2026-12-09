@@ -1,13 +1,11 @@
 //! What the window shows: the steps on the left, the page on the right.
 
-use iced::widget::{
-    Column, Id, Row, button, column, container, progress_bar, row, scrollable, space, text, tooltip,
-};
+use iced::widget::{Column, Id, Row, button, column, container, progress_bar, row, scrollable, space, text};
 use iced::{Alignment, Border, Color, Fill, FillPortion, Length};
 use tau_ui::widget::{
-    action, card, choice, choice_row, field, heading, hint, icon, labeled, mark, switch, tag, title,
+    action, app_tile, card, choice, choice_row, field, heading, hint, icon, labeled, mark, switch, tag, title,
 };
-use tau_ui::{Element, Look, font, icon as glyph, radius, space as gap, style};
+use tau_ui::{Element, Form, Look, font, icon as glyph, radius, space as gap, style};
 
 use super::places::{KEYBOARDS, LANGUAGES};
 use super::{App, Message, Page, Slot, missing};
@@ -95,14 +93,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         container(pill)
             .padding(iced::Padding::from([8, 12]).left(12.0 + 18.0 * (1.0 - coming)))
             .width(Fill)
-            .style(|look: &Look| container::Style {
-                background: Some(look.secondary_container.into()),
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
+            .style(style::container::current)
             .into()
     });
 
@@ -944,7 +935,7 @@ fn grid<'a>(cards: Vec<Element<'a, Message>>, across: usize) -> Column<'a, Messa
     grid
 }
 
-/// A program's own icon, or its first letters where none was found.
+/// A program's icon, or a tile with its first letter where none was found.
 fn program_icon<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, Message> {
     match app.icons.get(id) {
         Some(super::icons::Icon::Raster(handle)) => iced::widget::image(handle.clone())
@@ -954,18 +945,42 @@ fn program_icon<'a>(app: &App, id: &str, name: &str, size: f32) -> Element<'a, M
         Some(super::icons::Icon::Vector(handle)) => {
             iced::widget::svg(handle.clone()).width(size).height(size).into()
         }
-        None => {
-            let letters: String = name.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
-            container(text(letters).font(font::strong()).size(size * 0.36))
-                .center(size)
-                .style(style::container::mark_current)
-                .into()
-        }
+        None => app_tile(name, size).into(),
     }
 }
 
-/// A program as the store shows it: its icon and its name, and on hover what it is.
-fn tile<'a>(
+/// How tall every program card is, so that a line of them stays a line.
+const CARD_HEIGHT: f32 = 76.0;
+
+/// Program cards in a line.
+const ACROSS: usize = 2;
+
+/// The round mark on the right of a card: a check when it is taken, an empty ring when not.
+fn picked_mark<'a>(taken: bool) -> Element<'a, Message> {
+    if taken {
+        return container(icon(glyph::CHECK).size(15))
+            .style(style::container::mark_current)
+            .center(24)
+            .into();
+    }
+    container(space())
+        .center(24)
+        .style(|look: &Look| match look.form {
+            Form::Soft => style::container::mark(look),
+            Form::Flat => container::Style {
+                border: Border {
+                    color: look.dim,
+                    width: 1.5,
+                    radius: 999.0.into(),
+                },
+                ..container::Style::default()
+            },
+        })
+        .into()
+}
+
+/// A program to take or leave: its icon, its name and what it is, and whether it is taken.
+fn card_for<'a>(
     app: &App,
     id: &str,
     name: &str,
@@ -974,27 +989,26 @@ fn tile<'a>(
     badge: Option<String>,
     message: Option<Message>,
 ) -> Element<'a, Message> {
-    let body = column![
-        program_icon(app, id, name, 44.0),
-        text(name.to_string()).size(13).center()
-    ]
-    .push(badge.map(tag))
-    .spacing(8)
-    .align_x(Alignment::Center)
-    .width(Fill);
-    let picked = choice(taken, body).padding([14, 6]).on_press_maybe(message);
-    if about.is_empty() {
-        return picked.into();
+    let heading = Row::new()
+        .push(text(name.to_string()).font(font::strong()).size(14))
+        .push(badge.map(tag))
+        .spacing(gap::NORMAL)
+        .align_y(Alignment::Center);
+    let mut words = column![heading].spacing(2).width(Fill);
+    if !about.is_empty() {
+        words = words.push(text(about.to_string()).size(12).style(style::text::dim));
     }
-    tooltip(
-        picked,
-        card(text(about.to_string()).size(13)).padding([6, 10]),
-        tooltip::Position::Bottom,
-    )
-    .into()
+    let body = row![program_icon(app, id, name, 40.0), words, picked_mark(taken)]
+        .spacing(gap::MEDIUM)
+        .align_y(Alignment::Center);
+    choice(taken, container(body).center_y(Fill).clip(true))
+        .padding([8, 12])
+        .height(CARD_HEIGHT)
+        .on_press_maybe(message)
+        .into()
 }
 
-fn program_tile<'a>(
+fn program_card<'a>(
     app: &App,
     program: &'static Program,
     taken: bool,
@@ -1009,7 +1023,7 @@ fn program_tile<'a>(
             .contains(&program.id)
             .then(|| "Modded".to_string())
     };
-    tile(
+    card_for(
         app,
         program.id,
         program.name,
@@ -1017,6 +1031,18 @@ fn program_tile<'a>(
         taken,
         badge,
         (!locked).then_some(message),
+    )
+}
+
+fn steam_card<'a>(app: &App) -> Element<'a, Message> {
+    card_for(
+        app,
+        catalog::STEAM,
+        "Steam",
+        "Your games, with gamescope, MangoHud, gamemode and the 32-bit drivers.",
+        app.answers.games,
+        None,
+        Some(Message::Games),
     )
 }
 
@@ -1029,22 +1055,20 @@ fn warned(line: &str) -> Element<'_, Message> {
         .into()
 }
 
-const TILES: usize = 6;
+/// The name of a part of the page, above its cards.
+fn section<'a>(name: &'a str) -> Element<'a, Message> {
+    text(name)
+        .font(font::strong())
+        .size(13)
+        .style(style::text::dim)
+        .into()
+}
 
 fn programs(app: &App) -> Element<'_, Message> {
     let answers = &app.answers;
     let simple = app.mode == Some(super::Mode::Simple);
-    let titled = |name: &'static str, about: &'static str| column![heading(name), hint(about)].spacing(4);
-    let mut page = Column::new().spacing(gap::LARGE - 4.0);
+    let mut page = Column::new().spacing(gap::LARGE);
 
-    page = page.push(titled(
-        "The basics",
-        if simple {
-            "Picked for you. Change them if you like."
-        } else {
-            "A browser, a terminal and Steam."
-        },
-    ));
     if simple && !app.basics_open {
         let mut line = Row::new().spacing(gap::LARGE).align_y(Alignment::Center);
         let picked = [
@@ -1054,39 +1078,35 @@ fn programs(app: &App) -> Element<'_, Message> {
         for program in picked.into_iter().flatten() {
             line = line.push(
                 row![
-                    program_icon(app, program.id, program.name, 26.0),
+                    program_icon(app, program.id, program.name, 28.0),
                     text(program.name).size(14)
                 ]
-                .spacing(8)
+                .spacing(gap::NORMAL)
                 .align_y(Alignment::Center),
             );
         }
-        if answers.games {
-            line = line.push(
-                row![program_icon(app, "steam", "Steam", 26.0), text("Steam").size(14)]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-            );
-        }
-        page = page.push(
-            line.push(
-                action("Change")
-                    .style(style::button::text)
-                    .on_press(Message::Basics),
-            ),
+        page = page.push(section("Browser and terminal")).push(
+            card(
+                line.push(space().width(Fill)).push(
+                    action("Change")
+                        .style(style::button::text)
+                        .on_press(Message::Basics),
+                ),
+            )
+            .padding([10, 14]),
         );
     } else {
         let browsers: Vec<Element<'_, Message>> = catalog::BROWSERS
             .iter()
             .map(|program| {
-                program_tile(
+                program_card(
                     app,
                     program,
                     answers.browser == program.id,
                     Message::Browser(program.id),
                 )
             })
-            .chain(std::iter::once(tile(
+            .chain(std::iter::once(card_for(
                 app,
                 catalog::NO_BROWSER,
                 "None",
@@ -1099,7 +1119,7 @@ fn programs(app: &App) -> Element<'_, Message> {
         let terminals = catalog::TERMINALS
             .iter()
             .map(|program| {
-                program_tile(
+                program_card(
                     app,
                     program,
                     answers.terminal == program.id,
@@ -1108,65 +1128,26 @@ fn programs(app: &App) -> Element<'_, Message> {
             })
             .collect();
         page = page
-            .push(hint("Browser"))
-            .push(grid(browsers, TILES))
-            .push(hint("Terminal, opened with Super+Return"))
-            .push(grid(terminals, TILES))
-            .push(switch(
-                "Steam and what games need",
-                Some("Recommended"),
-                "Steam, gamescope, MangoHud, gamemode and the 32-bit drivers.",
-                answers.games,
-                Message::Games,
-            ));
+            .push(section("Browser"))
+            .push(grid(browsers, ACROSS))
+            .push(section("Terminal, opened with Super+Return"))
+            .push(grid(terminals, ACROSS));
     }
 
-    let profiles = catalog::PROFILES
-        .iter()
-        .map(|profile| {
-            let picked = profile
-                .programs
-                .iter()
-                .filter(|id| answers.programs.iter().any(|taken| taken == *id))
-                .count();
-            let taken = app.profiles.contains(&profile.id);
-            let count = if taken && picked < profile.programs.len() {
-                format!("{picked} of {}", profile.programs.len())
-            } else {
-                format!("{} programs", profile.programs.len())
-            };
-            let icons = profile.programs.iter().take(5).map(|id| {
-                let name = catalog::extra(id).map_or(*id, |program| program.name);
-                program_icon(app, id, name, 26.0)
-            });
-            choice(
-                taken,
-                column![
-                    Row::with_children(icons).spacing(4),
-                    Row::new()
-                        .push(text(profile.name).font(font::strong()).size(15))
-                        .push((profile.id == "gaming").then(|| tag("Recommended")))
-                        .spacing(gap::NORMAL)
-                        .align_y(Alignment::Center),
-                    hint(count).size(13),
-                ]
-                .spacing(8),
-            )
-            .on_press(Message::Profile(profile.id))
-            .into()
-        })
-        .collect();
-    page = page
-        .push(titled("More programs", "Pick a set, then change any of it."))
-        .push(grid(profiles, 3))
-        .push(field("Search, like blender or htop", &app.store_search).on_input(Message::StoreSearch));
+    page = page.push(
+        field(
+            "Search programs and packages, like blender or htop",
+            &app.store_search,
+        )
+        .on_input(Message::StoreSearch),
+    );
 
     // packages picked by name stay in sight, so they can be dropped again
     let by_name: Vec<Element<'_, Message>> = answers
         .packages
         .iter()
         .map(|name| {
-            tile(
+            card_for(
                 app,
                 name,
                 name,
@@ -1178,7 +1159,7 @@ fn programs(app: &App) -> Element<'_, Message> {
         })
         .collect();
     if !by_name.is_empty() {
-        page = page.push(hint("Your own picks")).push(grid(by_name, TILES));
+        page = page.push(section("Your own picks")).push(grid(by_name, ACROSS));
     }
 
     if !app.store_search.trim().is_empty() {
@@ -1190,43 +1171,16 @@ fn programs(app: &App) -> Element<'_, Message> {
             if group.name == "Wallpapers" && amd {
                 continue;
             }
-            let tiles = group
-                .programs
-                .iter()
-                .map(|program| {
-                    let taken = answers.programs.iter().any(|id| id == program.id);
-                    program_tile(app, program, taken, Message::Program(program.id))
-                })
-                .collect();
-            page = page.push(hint(group.name)).push(grid(tiles, TILES));
-            for program in group
-                .programs
-                .iter()
-                .filter(|program| !program.versions.is_empty())
-            {
-                if !answers.programs.iter().any(|id| id == program.id) {
-                    continue;
-                }
-                let picked = answers
-                    .versions
-                    .get(program.id)
-                    .map_or(program.versions[0].id, String::as_str);
-                let choices = program.versions.iter().map(|version| {
-                    choice(version.id == picked, text(version.name).size(13))
-                        .padding([6, 12])
-                        .width(Length::Shrink)
-                        .on_press(Message::Version(program.id, version.id))
-                        .into()
-                });
-                page = page.push(
-                    row![
-                        text(program.name).size(14).width(90),
-                        Row::with_children(choices).spacing(6).wrap()
-                    ]
-                    .spacing(gap::NORMAL)
-                    .align_y(Alignment::Center),
-                );
+            let mut cards: Vec<Element<'_, Message>> = Vec::new();
+            if group.name == "Games" {
+                cards.push(steam_card(app));
             }
+            cards.extend(group.programs.iter().map(|program| {
+                let taken = answers.programs.iter().any(|id| id == program.id);
+                program_card(app, program, taken, Message::Program(program.id))
+            }));
+            page = page.push(section(group.name)).push(grid(cards, ACROSS));
+            page = versions(app, group.programs, page);
             if group
                 .programs
                 .iter()
@@ -1245,22 +1199,58 @@ fn programs(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+/// For each taken program that comes in versions, a line to pick one.
+fn versions<'a>(
+    app: &'a App,
+    programs: &'static [Program],
+    mut page: Column<'a, Message, Look>,
+) -> Column<'a, Message, Look> {
+    for program in programs.iter().filter(|program| !program.versions.is_empty()) {
+        if !app.answers.programs.iter().any(|id| id == program.id) {
+            continue;
+        }
+        let picked = app
+            .answers
+            .versions
+            .get(program.id)
+            .map_or(program.versions[0].id, String::as_str);
+        let choices = program.versions.iter().map(|version| {
+            choice(version.id == picked, text(version.name).size(13))
+                .padding([6, 12])
+                .width(Length::Shrink)
+                .on_press(Message::Version(program.id, version.id))
+                .into()
+        });
+        page = page.push(
+            row![
+                text(program.name).size(14).width(90),
+                Row::with_children(choices).spacing(6).wrap()
+            ]
+            .spacing(gap::NORMAL)
+            .align_y(Alignment::Center),
+        );
+    }
+    page
+}
+
 /// What a search finds: the catalog's programs first, then the repositories' packages
 /// that no program here brings already.
 fn store(app: &App) -> Element<'_, Message> {
     let answers = &app.answers;
-    let mut results = Column::new().spacing(gap::LARGE - 4.0);
+    let mut results = Column::new().spacing(gap::LARGE);
 
+    let query = app.store_search.trim().to_lowercase();
     let matching = catalog::matching(&app.store_search);
-    let programs: Vec<Element<'_, Message>> = matching
-        .iter()
-        .map(|program| {
-            let taken = answers.programs.iter().any(|id| id == program.id);
-            program_tile(app, program, taken, Message::Program(program.id))
-        })
-        .collect();
+    let mut programs: Vec<Element<'_, Message>> = Vec::new();
+    if "steam".contains(&query) || query.contains("steam") {
+        programs.push(steam_card(app));
+    }
+    programs.extend(matching.iter().map(|program| {
+        let taken = answers.programs.iter().any(|id| id == program.id);
+        program_card(app, program, taken, Message::Program(program.id))
+    }));
     if !programs.is_empty() {
-        results = results.push(hint("Programs")).push(grid(programs, TILES));
+        results = results.push(section("Programs")).push(grid(programs, ACROSS));
         if matching
             .iter()
             .any(|program| catalog::MODDED.contains(&program.id))
@@ -1279,7 +1269,7 @@ fn store(app: &App) -> Element<'_, Message> {
         .filter(|found| !catalog::in_catalog(&found.name))
         .map(|found| {
             let taken = answers.packages.contains(&found.name);
-            tile(
+            card_for(
                 app,
                 &found.name,
                 &found.name,
@@ -1291,7 +1281,7 @@ fn store(app: &App) -> Element<'_, Message> {
         })
         .collect();
     if packages.is_empty() {
-        let words = if app.store_search.trim().chars().count() < 2 {
+        let words = if query.chars().count() < 2 {
             "One more letter searches the repositories."
         } else {
             "Nothing more in the repositories, or the search is still running."
@@ -1299,8 +1289,8 @@ fn store(app: &App) -> Element<'_, Message> {
         results = results.push(hint(words));
     } else {
         results = results
-            .push(hint("From the repositories, as they are"))
-            .push(grid(packages, TILES));
+            .push(section("From the repositories, as they are"))
+            .push(grid(packages, ACROSS));
     }
     results.into()
 }
@@ -1452,6 +1442,17 @@ fn summary(app: &App) -> Element<'_, Message> {
         .into()
 }
 
+/// How long the install still takes, in words.
+fn time_left(left: std::time::Duration) -> String {
+    let minutes = left.as_secs().div_ceil(60);
+    match minutes {
+        0 | 1 if left.as_secs() < 60 => "Less than a minute left".to_string(),
+        1 => "About a minute left".to_string(),
+        2..60 => format!("About {minutes} minutes left"),
+        _ => format!("About {} h {} min left", minutes / 60, minutes % 60),
+    }
+}
+
 /// A line of a log, cut to what fits on one row.
 fn short(line: &str, chars: usize) -> String {
     if line.chars().count() > chars {
@@ -1515,12 +1516,21 @@ fn install(app: &App) -> Element<'_, Message> {
     let failed = matches!(progress.outcome, Some(Err(_)));
     let last = progress.log.last().map_or(String::new(), |line| short(line, 96));
 
+    let left = progress
+        .remaining(std::time::Instant::now())
+        .map(time_left)
+        .unwrap_or_default();
     let mut page = column![
-        text(now).size(16).style(if failed {
-            style::text::error
-        } else {
-            style::text::primary
-        }),
+        row![
+            text(now).size(16).width(Fill).style(if failed {
+                style::text::error
+            } else {
+                style::text::primary
+            }),
+            hint(left),
+        ]
+        .spacing(gap::LARGE)
+        .align_y(Alignment::Center),
         progress_bar(0.0..=1.0, progress.fraction()).girth(6),
     ]
     .spacing(gap::NORMAL + 4.0);

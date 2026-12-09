@@ -29,6 +29,7 @@ pub struct Answers {
     pub kernel_params: String,
     /// Logs the user in without asking for the password.
     pub autologin: bool,
+    /// How windows are arranged. TauOS has one way: `canvas`.
     pub layout: String,
     pub theme: String,
     /// Four colors picked by hand. With them the theme is one made from them, whatever
@@ -87,7 +88,7 @@ impl Default for Answers {
             kernel: "linux".to_string(),
             kernel_params: String::new(),
             autologin: false,
-            layout: "tile".to_string(),
+            layout: "canvas".to_string(),
             theme: "nebula".to_string(),
             colors: None,
             games: true,

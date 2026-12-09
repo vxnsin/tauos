@@ -109,8 +109,12 @@ fn main() {
     );
     step(
         &mut app,
-        "6b-profile",
-        vec![Message::Profile("streaming"), Message::Program("vesktop")],
+        "6b-more",
+        vec![
+            Message::Games,
+            Message::Program("vesktop"),
+            Message::Program("obs"),
+        ],
     );
     // what pacman -Ss would find; the example asks no repository
     let found = |name: &str, repo: &str, about: &str| work::Found {
