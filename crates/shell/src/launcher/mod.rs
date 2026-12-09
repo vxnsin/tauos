@@ -115,7 +115,7 @@ pub enum Message {
     /// A search for files came back.
     Found(u64, Vec<(PathBuf, bool)>),
     /// The app bridges said what they have.
-    Extras(Extras),
+    Extras(Box<Extras>),
     /// A search of Spotify came back; None when a newer one replaced it.
     Music(u64, Option<Result<Vec<tau_ipc::Item>, String>>),
     /// Left or right, which only the wallpapers use.
@@ -665,7 +665,7 @@ impl Launcher {
                 }
             }
             Message::Extras(extras) => {
-                self.extras = extras;
+                self.extras = *extras;
                 self.fill();
                 // a search typed before the bridges answered goes out now
                 if self.kind() == Kind::Spotify && !self.searching_music {

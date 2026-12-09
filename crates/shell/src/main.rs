@@ -456,7 +456,7 @@ mod surfaces {
                     });
                     // and what Spotify, Discord and Steam have, of their bridges
                     let extras = Task::perform(tau_ui::time::apart(launcher::bridges::extras), |extras| {
-                        Message::Launcher(launcher::Message::Extras(extras.unwrap_or_default()))
+                        Message::Launcher(launcher::Message::Extras(Box::new(extras.unwrap_or_default())))
                     });
                     other = Task::batch([other, asked, extras]);
                     let none = Margin {
