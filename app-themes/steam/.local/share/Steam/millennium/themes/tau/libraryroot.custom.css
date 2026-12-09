@@ -1,0 +1,22 @@
+/* tauOS for Steam: the main window, menus, dialogs, the overlay and the toasts
+   (Millennium's default patches send all of these here). */
+@import url("colors.css");
+@import url("tau.css");
+
+.DesktopToastContainer,
+.DesktopToastContainer > div {
+  background: var(--tau-surface) !important;
+  color: var(--tau-text) !important;
+}
+
+.DesktopToastContainer {
+  border: none !important;
+  border-radius: 22px !important;
+  box-shadow: var(--tau-lift) !important;
+  overflow: hidden;
+}
+
+.MillenniumWindow_ContextMenu body {
+  background: var(--tau-surface2) !important;
+  border-radius: 14px;
+}

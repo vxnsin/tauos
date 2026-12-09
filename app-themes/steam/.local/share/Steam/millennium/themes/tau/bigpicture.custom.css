@@ -1,0 +1,12 @@
+/* tauOS for Steam: Big Picture is drawn for a TV and a controller, so only its colors
+   follow the theme. */
+@import url("colors.css");
+
+:root {
+  --gpColor-Blue: var(--tau-primary) !important;
+  --gpColor-BlueHi: var(--tau-primary-hi) !important;
+  --gpColor-Green: var(--tau-ok) !important;
+  --gpColor-GreenHi: var(--tau-ok) !important;
+  --gpColor-Red: var(--tau-danger) !important;
+  --gpColor-RedHi: var(--tau-danger) !important;
+}

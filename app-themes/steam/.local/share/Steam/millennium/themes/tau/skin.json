@@ -1,0 +1,13 @@
+{
+  "name": "tauOS",
+  "author": "vxnsin",
+  "description": "Steam in the colors of the tauOS theme ({{name}}), written by tau theme.",
+  "version": "1.0.0",
+  "tags": ["Minimal", "Dark", "Rounded"],
+  "github": {
+    "owner": "vxnsin",
+    "repo_name": "tauos"
+  },
+  "Steam-WebKit": "webkit.css",
+  "UseDefaultPatches": true
+}

@@ -34,6 +34,23 @@ fn pacman_conf() -> String {
     )
 }
 
+/// The desktop's settings as the install picked them. The apps that wear the TauOS theme
+/// get it at the first login, when the session renders the theme.
+fn tau_toml(plan: &Plan) -> String {
+    let mut out = format!(
+        "theme = \"{}\"\nlayout = \"{}\"\nterminal = \"{}\"\n",
+        plan.theme, plan.layout, plan.terminal.id
+    );
+    let apps = plan.app_themes();
+    if !apps.is_empty() {
+        out.push_str("\n[apps]\n");
+        for app in apps {
+            out.push_str(&format!("{app} = true\n"));
+        }
+    }
+    out
+}
+
 /// greetd shows the login screen in cage, a compositor that holds one window and nothing
 /// else, with the keyboard the install chose. With autologin the first session after a
 /// boot starts by itself; after a logout the login screen is there.
@@ -548,13 +565,7 @@ pub fn steps(plan: &Plan) -> Vec<Step> {
         }),
         write("/etc/greetd/config.toml", greetd_conf(plan)),
         write("/etc/tau/greeter.json", greeter_json(plan)),
-        write(
-            &format!("{home}/.config/tau/tau.toml"),
-            format!(
-                "theme = \"{}\"\nlayout = \"{}\"\nterminal = \"{}\"\n",
-                plan.theme, plan.layout, plan.terminal.id
-            ),
-        ),
+        write(&format!("{home}/.config/tau/tau.toml"), tau_toml(plan)),
     ];
     // colors picked by hand become a theme of the user's own, next to the shipped ones,
     // and once more where the login screen, which cannot read a home folder, finds it
@@ -958,6 +969,18 @@ mod tests {
 
         let plain = written(answers());
         assert!(find(&plain, "tau.toml").unwrap().contains("theme = \"nebula\""));
+        assert!(!find(&plain, "tau.toml").unwrap().contains("[apps]"));
+
+        // an app with the TauOS theme is on in the settings, ready for the first login
+        let themed = written(Answers {
+            programs: vec!["spotify".into(), "vesktop".into()],
+            versions: [("spotify".to_string(), "tau".to_string())].into(),
+            ..answers()
+        });
+        let settings = find(&themed, "tau.toml").unwrap();
+        assert!(settings.ends_with("\n[apps]\nspotify = true\n"), "{settings}");
+        let read: tau_config::Settings = toml::from_str(&settings).unwrap();
+        assert!(read.apps.spotify && !read.apps.discord);
         assert_eq!(find(&plain, "themes/custom.json"), None);
 
         let picks = tau_theme::Picks {

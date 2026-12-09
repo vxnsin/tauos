@@ -34,6 +34,8 @@ pub struct Bar {
     pub batteries: tau_config::Batteries,
     /// The GoXLR, while there is one and its utility runs.
     pub goxlr: Option<tau_ipc::Mixer>,
+    /// Discord's voice channel and the call that rings, while its bridge runs.
+    pub discord: tau_ipc::Discord,
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +50,8 @@ pub enum Message {
     Bell,
     /// The logo or the clock: whoever holds the bar opens or closes the dashboard.
     Dashboard,
+    /// The Discord pill: mute in the voice channel, or take the call that rings.
+    Discord,
     /// A button whose part is not built yet.
     Nothing,
 }
@@ -136,7 +140,65 @@ impl Bar {
             peripherals: Vec::new(),
             batteries: settings.batteries,
             goxlr: None,
+            discord: tau_ipc::Discord::default(),
         }
+    }
+
+    /// What a press on the Discord pill asks of the bridge: take the call that rings, or
+    /// mute in the voice channel. Nothing while neither is there.
+    pub fn discord_press(&self) -> Option<tau_ipc::DiscordCall> {
+        match (&self.discord.ringing, &self.discord.voice) {
+            (Some(ringing), _) => Some(tau_ipc::DiscordCall::Accept(ringing.channel_id.clone())),
+            (None, Some(_)) => Some(tau_ipc::DiscordCall::ToggleMute),
+            (None, None) => None,
+        }
+    }
+
+    /// The pill for Discord: who calls, or the voice channel with the microphone.
+    fn discord_pill(&self) -> Option<Element<'_, Message>> {
+        let (name, label, alarm): (&str, String, bool) = match (&self.discord.ringing, &self.discord.voice) {
+            (Some(ringing), _) => ("call", ringing.caller.clone(), true),
+            (None, Some(voice)) => {
+                let name = if self.discord.deafened {
+                    "headset_off"
+                } else if self.discord.muted {
+                    "mic_off"
+                } else {
+                    "headset_mic"
+                };
+                (
+                    name,
+                    voice.channel.clone(),
+                    self.discord.muted || self.discord.deafened,
+                )
+            }
+            (None, None) => return None,
+        };
+        let label: String = if label.chars().count() > 18 {
+            label.chars().take(17).chain(std::iter::once('…')).collect()
+        } else {
+            label
+        };
+        let ringing = self.discord.ringing.is_some();
+        let content = row![
+            icon(name).size(19).style(move |look: &Look| text::Style {
+                color: Some(if ringing {
+                    look.tertiary
+                } else if alarm {
+                    look.error
+                } else {
+                    look.dim
+                }),
+            }),
+            text(label).size(size::SMALL),
+        ];
+        Some(
+            button(pill(content).style(|_: &Look| container::Style::default()))
+                .padding(0)
+                .style(style::button::pill(ringing))
+                .on_press(Message::Discord)
+                .into(),
+        )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -148,6 +210,21 @@ impl Bar {
             Message::Feed(Event::Status(status)) => self.status = status,
             Message::Feed(Event::Peripherals(list)) => self.peripherals = list,
             Message::Feed(Event::Goxlr(mixer)) => self.goxlr = mixer,
+            Message::Feed(Event::Discord(now)) => self.discord = now,
+            Message::Discord => {
+                if let Some(call) = self.discord_press() {
+                    // apart from the drawing; a bridge that went away just misses it
+                    std::thread::spawn(move || {
+                        if let Ok(mut bridge) =
+                            tau_ipc::Client::<tau_ipc::DiscordCall, tau_ipc::DiscordEvent>::connect(
+                                tau_ipc::Endpoint::Discord,
+                            )
+                        {
+                            let _ = bridge.call::<serde_json::Value>(call);
+                        }
+                    });
+                }
+            }
             // read the theme and the settings again; the other calls are for whoever holds
             // the bar, which opens and closes the parts
             Message::Feed(Event::Call(tau_ipc::ShellCall::Reload)) => {
@@ -254,6 +331,7 @@ impl Bar {
         right = right
             .push(stack![bell].push(dot))
             .push(space().width(4))
+            .push(self.discord_pill())
             .push(self.status_pill())
             .push(
                 button(
@@ -323,5 +401,30 @@ mod tests {
         let _ = bar.update(Message::Feed(Event::Status(status)));
         assert_eq!((bar.time.as_str(), bar.date.as_str()), ("21:07", "Sat 28 Nov"));
         assert_eq!(bar.status, status);
+    }
+
+    #[test]
+    fn the_discord_pill_mutes_or_takes_the_call() {
+        let mut bar = Bar::new();
+        assert_eq!(bar.discord_press(), None, "no pill without a channel or a call");
+        let _ = bar.update(Message::Feed(Event::Discord(tau_ipc::Discord {
+            connected: true,
+            voice: Some(tau_ipc::Voice {
+                channel_id: "1".into(),
+                channel: "General".into(),
+                ..tau_ipc::Voice::default()
+            }),
+            ..tau_ipc::Discord::default()
+        })));
+        assert_eq!(bar.discord_press(), Some(tau_ipc::DiscordCall::ToggleMute));
+        bar.discord.ringing = Some(tau_ipc::Ringing {
+            channel_id: "2".into(),
+            caller: "Ana".into(),
+            ..tau_ipc::Ringing::default()
+        });
+        assert_eq!(
+            bar.discord_press(),
+            Some(tau_ipc::DiscordCall::Accept("2".into()))
+        );
     }
 }

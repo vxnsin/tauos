@@ -1,0 +1,267 @@
+/*
+ * tauOS {{name}} for Spotify ({{form}}). Written by `tau theme`, edit the template.
+ *
+ * Panels rise out of the base like the shell's cards, with the shadow and rim of the
+ * soft form or none in the flat one. Colors come from color.ini (--spice-*).
+ *
+ * Spotify renames its classes now and then. When something lost its colors after an
+ * update: `spicetify enable-devtools`, Ctrl+Shift+I in Spotify, and fix the class here.
+ */
+
+:root {
+  --tau-font: "{{fonts.ui}}", ui-sans-serif, system-ui, sans-serif;
+  --tau-radius: {{look.radius}};
+  --tau-radius-small: 12px;
+  --tau-lift: {{look.lift}};
+  --tau-hollow: {{look.hollow}};
+
+  --encore-body-font-stack: var(--tau-font);
+  --encore-title-font-stack: var(--tau-font);
+  --encore-variable-font-stack: var(--tau-font);
+}
+
+body,
+input,
+button,
+.encore-text {
+  font-family: var(--tau-font) !important;
+}
+
+/* Spotify's own color variables, so places without --spice-* match too */
+:root,
+.encore-dark-theme,
+.encore-dark-theme .encore-base-set {
+  --background-base: var(--spice-main);
+  --background-highlight: var(--spice-highlight);
+  --background-press: var(--spice-main-elevated);
+  --background-elevated-base: var(--spice-main-elevated);
+  --background-elevated-highlight: var(--spice-highlight);
+  --background-elevated-press: var(--spice-main-elevated);
+  --background-tinted-base: rgba(var(--spice-rgb-text), 0.06);
+  --background-tinted-highlight: rgba(var(--spice-rgb-text), 0.1);
+  --background-tinted-press: rgba(var(--spice-rgb-text), 0.04);
+  --text-base: var(--spice-text);
+  --text-subdued: var(--spice-subtext);
+  --text-bright-accent: var(--spice-button);
+  --text-negative: var(--spice-notification-error);
+  --text-announcement: var(--spice-button-active);
+  --essential-base: var(--spice-text);
+  --essential-subdued: var(--spice-misc);
+  --essential-bright-accent: var(--spice-button);
+  --essential-negative: var(--spice-notification-error);
+  --decorative-base: var(--spice-text);
+  --decorative-subdued: var(--spice-highlight);
+}
+
+.encore-bright-accent-set,
+.encore-dark-theme .encore-bright-accent-set {
+  --background-base: var(--spice-button);
+  --background-highlight: var(--spice-button-active);
+  --background-press: var(--spice-button);
+  --text-base: var(--spice-on-button);
+  --essential-base: var(--spice-on-button);
+}
+
+/* Panels on the base, with room between them */
+
+.Root__top-container {
+  --panel-gap: 10px;
+  background-color: var(--spice-sidebar) !important;
+}
+
+.Root__nav-bar,
+.Root__main-view,
+.Root__right-sidebar,
+.Root__now-playing-bar {
+  border-radius: var(--tau-radius) !important;
+  overflow: hidden !important;
+  background-color: var(--spice-main) !important;
+  border: 1px solid var(--spice-rim) !important;
+  box-shadow: var(--tau-lift) !important;
+}
+
+.Root__main-view > div,
+.Root__right-sidebar > div,
+.main-view-container,
+.main-yourLibraryX-library {
+  background-color: transparent !important;
+}
+
+/* The search sinks into the base like the shell's fields */
+.Root__globalNav {
+  background-color: transparent !important;
+}
+
+.Root__globalNav input {
+  background-color: var(--spice-main-elevated) !important;
+  border: none !important;
+  border-radius: 999px !important;
+  box-shadow: var(--tau-hollow) !important;
+}
+
+.Root__globalNav input:focus {
+  outline: 2px solid var(--spice-button) !important;
+  outline-offset: -2px;
+}
+
+/* Library */
+
+.main-yourLibraryX-listItem > div {
+  border-radius: 14px !important;
+}
+
+.main-yourLibraryX-listItem:hover > div {
+  background-color: rgba(var(--spice-rgb-text), 0.06) !important;
+}
+
+.main-yourLibraryX-listItem[aria-selected="true"] > div {
+  background-color: var(--spice-main-elevated) !important;
+}
+
+.main-yourLibraryX-listItem img,
+.main-yourLibraryX-listItem .main-image-image {
+  border-radius: var(--tau-radius-small) !important;
+}
+
+/* Tiles */
+
+.main-card-card {
+  border-radius: var(--tau-radius) !important;
+  background-color: transparent !important;
+  transition: background-color 0.2s ease;
+}
+
+.main-card-card:hover {
+  background-color: var(--spice-main-elevated) !important;
+}
+
+.main-card-card img,
+.main-card-card .main-image-image,
+.main-cardImage-imageWrapper {
+  border-radius: 14px !important;
+}
+
+.main-cardImage-circular,
+.main-cardImage-circular img {
+  border-radius: 50% !important;
+}
+
+.main-entityHeader-image,
+.main-entityHeader-imagePlaceholder {
+  border-radius: 24px !important;
+  box-shadow: var(--tau-lift) !important;
+}
+
+.Root__main-view [role="checkbox"],
+.Root__nav-bar [role="checkbox"] {
+  border-radius: 999px !important;
+  background-color: var(--spice-main-elevated) !important;
+  border: none !important;
+}
+
+.Root__main-view [role="checkbox"][aria-checked="true"],
+.Root__nav-bar [role="checkbox"][aria-checked="true"] {
+  background-color: var(--spice-pill) !important;
+  color: var(--spice-text) !important;
+}
+
+.main-actionBar-ActionBarRow [data-testid="play-button"],
+.main-actionBar-ActionBarRow [data-testid="play-button"] > span {
+  border-radius: 18px !important;
+}
+
+/* Track lists */
+
+.main-trackList-trackListHeaderRow {
+  color: var(--spice-subtext) !important;
+  border-bottom: none !important;
+}
+
+.main-trackList-trackListRow {
+  border-radius: 14px !important;
+}
+
+.main-trackList-trackListRow:hover {
+  background-color: rgba(var(--spice-rgb-text), 0.06) !important;
+}
+
+.main-trackList-trackListRow[aria-selected="true"],
+.main-trackList-trackListRow.main-trackList-active {
+  background-color: var(--spice-pill) !important;
+}
+
+.main-trackList-trackListRow img {
+  border-radius: 8px !important;
+}
+
+/* Player */
+
+.Root__now-playing-bar footer,
+[data-testid="now-playing-bar"] {
+  background-color: transparent !important;
+}
+
+.Root__now-playing-bar img,
+.main-nowPlayingWidget-coverArt img {
+  border-radius: var(--tau-radius-small) !important;
+}
+
+.Root__now-playing-bar .encore-inverted-light-set {
+  --background-base: var(--spice-button);
+  --background-highlight: var(--spice-button-active);
+  --background-press: var(--spice-button);
+  --text-base: var(--spice-on-button);
+  --essential-base: var(--spice-on-button);
+}
+
+.progress-bar {
+  --fg-color: var(--spice-button) !important;
+  --bg-color: var(--spice-highlight) !important;
+  --progress-bar-height: 4px;
+  --progress-bar-radius: 4px;
+}
+
+.progress-bar:hover {
+  --fg-color: var(--spice-button-active) !important;
+}
+
+/* Menus and dialogs */
+
+[role="menu"],
+.main-contextMenu-menu {
+  background-color: var(--spice-main-elevated) !important;
+  border: 1px solid var(--spice-rim) !important;
+  border-radius: var(--tau-radius) !important;
+  box-shadow: var(--tau-lift) !important;
+  padding: 6px !important;
+}
+
+[role="dialog"] {
+  background-color: var(--spice-main-elevated) !important;
+  border-radius: 24px !important;
+}
+
+[role="menuitem"],
+[role="menuitemradio"],
+[role="menuitemcheckbox"] {
+  border-radius: 12px !important;
+}
+
+[role="menuitem"]:hover,
+[role="menuitemradio"]:hover,
+[role="menuitemcheckbox"]:hover {
+  background-color: var(--spice-pill) !important;
+}
+
+.os-scrollbar-handle {
+  background: var(--spice-highlight) !important;
+  border-radius: 999px !important;
+}
+
+.os-scrollbar-handle:hover {
+  background: var(--spice-highlight-elevated) !important;
+}
+
+::selection {
+  background-color: rgba(var(--spice-rgb-button), 0.35);
+}

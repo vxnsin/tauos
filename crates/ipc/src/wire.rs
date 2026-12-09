@@ -11,6 +11,9 @@ pub enum Endpoint {
     Canvas,
     Battery,
     Goxlr,
+    Spotify,
+    Discord,
+    Steam,
 }
 
 impl Endpoint {
@@ -21,6 +24,9 @@ impl Endpoint {
             Endpoint::Canvas => "canvas",
             Endpoint::Battery => "battery",
             Endpoint::Goxlr => "goxlr",
+            Endpoint::Spotify => "spotify",
+            Endpoint::Discord => "discord",
+            Endpoint::Steam => "steam",
         }
     }
 

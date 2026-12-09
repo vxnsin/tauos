@@ -171,7 +171,7 @@ mod tests {
         assert!(text.contains(
             "package_tau-desktop() {\n  pkgdesc=\"The desktop\"\n  depends=(hyprland greetd)\n  cd \"tauos-$pkgver\"\n  \
              install -Dm0755 -t \"$pkgdir/usr/bin/\" target/release/tau target/release/taud\n  \
-             install -d \"$pkgdir/usr/share/tau\"\n  cp -r themes \"$pkgdir/usr/share/tau/\"\n}\n"
+             install -d \"$pkgdir/usr/share/tau\"\n  cp -r --parents themes \"$pkgdir/usr/share/tau/\"\n}\n"
         ));
         assert!(text.contains("package_tau-apps() {\n  pkgdesc=\"The apps\"\n  cd \"tauos-$pkgver\"\n"));
     }

@@ -2,6 +2,10 @@
 name = "tau-bridge-discord"
 version.workspace = true
 edition.workspace = true
-description = "Discord in the shell"
+description = "Discord in the shell and the launcher"
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tau-ipc = { path = "../../crates/ipc" }
+zbus = "5"

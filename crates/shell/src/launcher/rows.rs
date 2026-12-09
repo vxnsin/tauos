@@ -63,6 +63,8 @@ pub enum Act {
     Open(String),
     /// Open a terminal in a folder.
     TerminalIn(PathBuf),
+    /// Ask one of the app bridges for something.
+    Bridge(super::bridges::Ask),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +86,7 @@ pub struct Row {
 }
 
 impl Row {
-    fn new(lead: Lead, title: impl Into<String>, act: Act) -> Row {
+    pub(super) fn new(lead: Lead, title: impl Into<String>, act: Act) -> Row {
         Row {
             lead,
             title: title.into(),
@@ -107,12 +109,12 @@ impl Row {
         }
     }
 
-    fn about(mut self, description: impl Into<String>) -> Row {
+    pub(super) fn about(mut self, description: impl Into<String>) -> Row {
         self.description = description.into();
         self
     }
 
-    fn filed(mut self, category: impl Into<String>) -> Row {
+    pub(super) fn filed(mut self, category: impl Into<String>) -> Row {
         self.category = category.into();
         self
     }
@@ -244,8 +246,11 @@ pub fn calculator(rest: &str) -> Vec<Row> {
 
 /// What the desktop itself can do, by name; and whatever is typed, run in a terminal.
 pub fn commands(rest: &str) -> Vec<Row> {
-    let built_in: [(&str, &str, Act); 5] = [
+    let built_in: [(&str, &str, Act); 8] = [
         ("wallpaper", "wallpaper", Act::Query("wall".to_string())),
+        ("spotify", "music_note", Act::Query("sp ".to_string())),
+        ("discord", "forum", Act::Query("dc ".to_string())),
+        ("games", "sports_esports", Act::Query("game ".to_string())),
         ("dashboard", "dashboard", Act::Part(Part::Dashboard)),
         ("control center", "tune", Act::Part(Part::ControlCenter)),
         ("notifications", "notifications", Act::Part(Part::Notifications)),
@@ -691,7 +696,7 @@ mod tests {
 
     #[test]
     fn commands_are_found_by_name_and_anything_can_be_run() {
-        assert_eq!(commands("").len(), 5);
+        assert_eq!(commands("").len(), 8);
         let rows = commands("dash");
         assert_eq!(titles(&rows), ["dashboard", "run dash in a terminal"]);
         assert_eq!(rows[0].act, Act::Part(Part::Dashboard));

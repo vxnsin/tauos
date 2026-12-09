@@ -276,6 +276,19 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The apps that wear the TauOS theme, by their names in tau.toml's `[apps]`.
+    pub fn app_themes(&self) -> Vec<&'static str> {
+        catalog::THEMED
+            .iter()
+            .filter(|(id, _)| {
+                self.versions
+                    .get(id)
+                    .is_some_and(|version| version.id == catalog::TAU_THEME)
+            })
+            .map(|(_, name)| *name)
+            .collect()
+    }
+
     /// Checks the answers against the machine. Every problem is reported, not only the first.
     pub fn new(answers: Answers, system: &System, root_uuid: &str) -> Result<Plan, Vec<Problem>> {
         let mut problems = Vec::new();

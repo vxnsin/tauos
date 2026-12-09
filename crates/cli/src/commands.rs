@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use tau_config::{Form, Layout, Paths, Settings};
+use tau_config::{AppThemes, Form, Layout, Paths, Settings};
 use tau_ipc::{
     CanvasCall, Client, DaemonCall, DaemonEvent, Endpoint, Error as IpcError, Part, ShellCall, ShellEvent,
 };
@@ -45,7 +45,8 @@ pub fn theme_set(paths: &Paths, id: &str, out: &mut impl Write) -> Result {
 
     tell_daemon(DaemonCall::SetTheme(id.to_string()))?;
     tell_shell(ShellCall::Reload, true)?;
-    writeln!(out, "theme {id}, {} files written", written.len()).map_err(text)
+    writeln!(out, "theme {id}, {} files written", written.len()).map_err(text)?;
+    crate::apps::refresh(paths, &settings.apps, out)
 }
 
 pub fn form_show(paths: &Paths, out: &mut impl Write) -> Result {
@@ -60,7 +61,15 @@ pub fn form_set(paths: &Paths, name: &str, out: &mut impl Write) -> Result {
     })?;
     Settings::set(&paths.settings(), "form", form.name()).map_err(text)?;
     tell_shell(ShellCall::Reload, true)?;
-    writeln!(out, "form {}", form.name()).map_err(text)
+    writeln!(out, "form {}", form.name()).map_err(text)?;
+    // the apps that wear the theme draw their panels in the form too
+    let settings = Settings::load(&paths.settings()).map_err(text)?;
+    if AppThemes::NAMES.iter().any(|app| settings.apps.on(app)) {
+        let theme = Theme::find(&paths.theme_dirs(), &settings.theme).map_err(text)?;
+        tau_theme::apply_to_home(&theme, &settings, paths).map_err(text)?;
+        crate::apps::refresh(paths, &settings.apps, out)?;
+    }
+    Ok(())
 }
 
 pub fn layout_show(paths: &Paths, out: &mut impl Write) -> Result {
@@ -254,6 +263,26 @@ mod tests {
         assert!(list.contains("* sakura"), "{list}");
         assert!(list.contains("  nebula"), "{list}");
         assert_eq!(list.lines().count(), 7);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_app_that_wears_the_theme_gets_its_files_with_the_theme_and_the_form() {
+        let (root, paths) = setup("apps");
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        copy(&repo.join("app-themes"), &paths.data.join("app-themes"));
+        Settings::set(&paths.settings(), "apps.discord", true).unwrap();
+
+        run(|out| theme_set(&paths, "sakura", out)).unwrap();
+        let css = paths.home.join(".config/vesktop/themes/tau.theme.css");
+        let sakura = Theme::find(&paths.theme_dirs(), "sakura").unwrap();
+        let text = std::fs::read_to_string(&css).unwrap();
+        assert!(text.contains(&sakura.tones.primary.to_string()), "{text}");
+        assert!(text.contains("(soft)"));
+        assert!(!paths.home.join(".config/spicetify").exists(), "spotify is off");
+
+        run(|out| form_set(&paths, "flat", out)).unwrap();
+        assert!(std::fs::read_to_string(&css).unwrap().contains("(flat)"));
         std::fs::remove_dir_all(root).unwrap();
     }
 

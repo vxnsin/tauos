@@ -175,4 +175,34 @@ mod tests {
         }
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn the_app_themes_render_in_every_theme_and_form() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = temp("apps");
+        let apps = ["spotify", "discord", "steam"];
+        for id in Theme::list(&[repo.join("themes")]) {
+            let theme = Theme::load(&repo.join("themes"), &id).unwrap();
+            for form in tau_config::Form::ALL {
+                let mut palette = theme.palette();
+                for key in ["fonts.ui", "fonts.mono", "fonts.icons"] {
+                    palette.insert(key.to_string(), "Some Font".to_string());
+                }
+                palette.extend(crate::look(&theme, form));
+                let dirs: Vec<PathBuf> = apps.iter().map(|app| repo.join("app-themes").join(app)).collect();
+                let home = root.join(format!("{id}-{}", form.name()));
+                let written = apply(&palette, &dirs, &home).unwrap();
+                assert!(written.len() >= 9, "{id}: {written:?}");
+                for path in written {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    assert!(!text.contains("{{"), "{}: {text}", path.display());
+                }
+                let skin =
+                    std::fs::read_to_string(home.join(".local/share/Steam/millennium/themes/tau/skin.json"))
+                        .unwrap();
+                serde_json::from_str::<serde_json::Value>(&skin).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

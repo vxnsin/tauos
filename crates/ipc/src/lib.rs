@@ -15,8 +15,10 @@ mod wire;
 
 pub use client::Client;
 pub use messages::{
-    Battery, BatteryCall, BatteryEvent, CanvasCall, DaemonCall, DaemonEvent, Fader, GoxlrCall, GoxlrEvent,
-    Kind, Layout, Mixer, Part, Peripheral, ShellCall, ShellEvent,
+    Battery, BatteryCall, BatteryEvent, CanvasCall, Contact, Control, DaemonCall, DaemonEvent, Discord,
+    DiscordCall, DiscordEvent, Fader, Game, GoxlrCall, GoxlrEvent, Item, ItemKind, Kind, Layout, Member,
+    Mixer, Part, Peripheral, Playback, Repeat, Ringing, ShellCall, ShellEvent, SpotifyCall, SpotifyEvent,
+    SteamCall, SteamEvent, Track, Voice,
 };
 pub use server::{Connection, Sender, listen};
 pub use wire::{Call, Endpoint, Error, Frame};

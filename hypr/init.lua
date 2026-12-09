@@ -129,4 +129,10 @@ hl.on("hyprland.start", function()
     end
     -- the batteries in the control center and the bar
     if has("/usr/bin/tau-bridge-battery") then hl.exec_cmd("tau-bridge-battery") end
+    -- Spotify, Discord and the Steam library in the shell and the launcher
+    for _, app in ipairs({ "spotify", "discord", "steam" }) do
+        if has("/usr/bin/tau-bridge-" .. app) then hl.exec_cmd("tau-bridge-" .. app) end
+    end
+    -- the app themes the installer turned on, once each app has run for the first time
+    hl.exec_cmd("tau apps sync")
 end)

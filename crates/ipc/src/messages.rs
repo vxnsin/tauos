@@ -273,6 +273,232 @@ pub enum GoxlrEvent {
     Changed(Option<Mixer>),
 }
 
+/// What Spotify plays, as its client or MPRIS says.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// A web address of the cover, or nothing.
+    pub art: String,
+    /// `spotify:track:…`, empty where MPRIS did not say.
+    pub uri: String,
+    /// Seconds.
+    pub length: u32,
+}
+
+/// Spotify's player while Spotify runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Playback {
+    pub playing: bool,
+    pub track: Option<Track>,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    /// The track is in the liked songs. Only the Spicetify extension knows.
+    pub liked: bool,
+    /// The Spicetify extension is connected: search, queue and like work. Without it
+    /// only what MPRIS offers does.
+    pub client: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// The whole album or playlist.
+    Context,
+    Track,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ItemKind {
+    Track,
+    Artist,
+    Album,
+    Playlist,
+}
+
+/// One search result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Item {
+    pub kind: ItemKind,
+    pub uri: String,
+    pub title: String,
+    /// The artist and album of a track, the owner of a playlist.
+    pub subtitle: String,
+    /// A web address of its picture, or nothing.
+    #[serde(default)]
+    pub image: String,
+    /// Seconds, for a track.
+    #[serde(default)]
+    pub length: u32,
+}
+
+/// What Spotify's player can be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Control {
+    PlayPause,
+    Next,
+    Previous,
+    Shuffle,
+    Repeat,
+    Like,
+}
+
+/// Calls the Spotify bridge takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpotifyCall {
+    /// Answers with the player, or nothing while Spotify does not run.
+    Playback,
+    /// Answers with what Spotify's own search finds. Needs the Spicetify extension.
+    Search(String),
+    /// Play a track, album, artist or playlist, or put a track in the queue.
+    Play {
+        uri: String,
+        queue: bool,
+    },
+    Control(Control),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SpotifyEvent {
+    Changed(Option<Playback>),
+}
+
+/// Someone in the voice channel.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub name: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub you: bool,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub deafened: bool,
+    #[serde(default)]
+    pub speaking: bool,
+}
+
+/// The voice channel or call one is in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Voice {
+    pub channel_id: String,
+    /// The channel's name, or the people of a call.
+    pub channel: String,
+    /// The server, empty for a call.
+    pub guild: String,
+    pub members: Vec<Member>,
+}
+
+/// A call that rings right now.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ringing {
+    pub channel_id: String,
+    pub caller: String,
+    pub avatar: String,
+    pub group: bool,
+}
+
+/// What the shell shows of Discord.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Discord {
+    /// The Vencord plugin is connected.
+    pub connected: bool,
+    pub muted: bool,
+    pub deafened: bool,
+    pub voice: Option<Voice>,
+    pub ringing: Option<Ringing>,
+}
+
+/// A direct message, a group or a friend nobody wrote to yet.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contact {
+    /// Empty for a group.
+    #[serde(default)]
+    pub user_id: String,
+    /// None for a friend without a message yet.
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub avatar: String,
+    #[serde(default)]
+    pub group: bool,
+    #[serde(default)]
+    pub unread: bool,
+    #[serde(default)]
+    pub mentions: u32,
+}
+
+/// Calls the Discord bridge takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiscordCall {
+    /// Answers with what the shell shows.
+    State,
+    /// Answers with the direct messages, newest first, then the friends.
+    Contacts,
+    OpenDm {
+        user_id: String,
+        channel_id: Option<String>,
+    },
+    Call {
+        user_id: String,
+        channel_id: Option<String>,
+    },
+    SendDm {
+        user_id: String,
+        channel_id: Option<String>,
+        text: String,
+    },
+    /// Join the call that rings in that channel.
+    Accept(String),
+    Decline(String),
+    ToggleMute,
+    ToggleDeafen,
+    LeaveVoice,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiscordEvent {
+    Changed(Discord),
+}
+
+/// An installed game of the Steam library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Game {
+    pub app_id: u32,
+    pub name: String,
+    /// When it was played last, in seconds since 1970; 0 for never.
+    pub last_played: u64,
+}
+
+/// Calls the Steam bridge takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SteamCall {
+    /// Answers with the installed games, the one played last first.
+    Games,
+    /// Starts a game through Steam.
+    Play(u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SteamEvent {
+    Changed(Vec<Game>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,6 +544,36 @@ mod tests {
             }])),
             r#"{"changed":[{"id":"1038:12e0","name":"Arctis Nova Pro Wireless","kind":"headset","batteries":[{"label":null,"percent":75,"charging":false}]}]}"#
         );
+    }
+
+    #[test]
+    fn the_app_bridges_read_well_on_the_wire() {
+        assert_eq!(json(&SpotifyCall::Search("lofi".into())), r#"{"search":"lofi"}"#);
+        assert_eq!(
+            json(&SpotifyCall::Control(Control::PlayPause)),
+            r#"{"control":"play-pause"}"#
+        );
+        assert_eq!(
+            json(&SpotifyCall::Play {
+                uri: "spotify:track:1".into(),
+                queue: true
+            }),
+            r#"{"play":{"uri":"spotify:track:1","queue":true}}"#
+        );
+        let item: Item = serde_json::from_str(
+            r#"{"kind":"playlist","uri":"spotify:playlist:2","title":"Mix","subtitle":"you"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (item.kind, item.length, item.image.as_str()),
+            (ItemKind::Playlist, 0, "")
+        );
+        assert_eq!(json(&DiscordCall::ToggleMute), r#""toggle-mute""#);
+        assert_eq!(json(&DiscordCall::Accept("42".into())), r#"{"accept":"42"}"#);
+        assert_eq!(json(&SteamCall::Play(570)), r#"{"play":570}"#);
+        let contact: Contact = serde_json::from_str(r#"{"name":"Ana","channel_id":"7"}"#).unwrap();
+        assert_eq!(contact.channel_id.as_deref(), Some("7"));
+        assert!(!contact.group);
     }
 
     #[test]
