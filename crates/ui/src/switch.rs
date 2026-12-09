@@ -7,11 +7,12 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
-use iced::{Border, Color, Event, Length, Point, Rectangle, Size, window};
+use iced::{Background, Border, Color, Event, Length, Point, Rectangle, Size, window};
 
 use crate::look::mix;
+use crate::style::soft;
 use crate::time::Glide;
-use crate::{DISABLED, Element, Look, control, motion};
+use crate::{DISABLED, Element, Form, Look, control, motion};
 
 const BORDER: f32 = 2.0;
 
@@ -175,27 +176,62 @@ impl<Message> Widget<Message, Look, iced::Renderer> for Switch<'_, Message> {
             ..color
         };
         let origin = layout.bounds().position();
+        let track = Rectangle::new(origin, Size::new(control::SWITCH_WIDTH, control::SWITCH_HEIGHT));
+        let thumb = thumb(side, hold);
+        let thumb = Rectangle::new(Point::new(origin.x + thumb.x, origin.y + thumb.y), thumb.size());
+        let round = |height: f32| Border {
+            radius: (height / 2.0).into(),
+            ..Border::default()
+        };
+
+        if look.form == Form::Soft {
+            // a groove in the base that fills with the accent; the thumb stands in it
+            let groove = mix(look.ground(), look.primary, shade);
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: track,
+                    border: round(track.height),
+                    ..renderer::Quad::default()
+                },
+                if alpha < 1.0 {
+                    Background::Color(faded(groove))
+                } else {
+                    soft::concave(look, groove)
+                },
+            );
+            let knob = mix(mix(look.ground(), Color::WHITE, 0.12), look.on_primary, shade);
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: thumb,
+                    border: round(thumb.height),
+                    shadow: soft::shadow(look, 2.0),
+                    ..renderer::Quad::default()
+                },
+                if alpha < 1.0 {
+                    Background::Color(faded(knob))
+                } else {
+                    soft::face(look, knob)
+                },
+            );
+            return;
+        }
 
         renderer.fill_quad(
             renderer::Quad {
-                bounds: Rectangle::new(origin, Size::new(control::SWITCH_WIDTH, control::SWITCH_HEIGHT)),
+                bounds: track,
                 border: Border {
                     color: faded(mix(look.outline, look.primary, shade)),
                     width: BORDER,
-                    radius: (control::SWITCH_HEIGHT / 2.0).into(),
+                    ..round(track.height)
                 },
                 ..renderer::Quad::default()
             },
             faded(mix(look.high, look.primary, shade)),
         );
-        let thumb = thumb(side, hold);
         renderer.fill_quad(
             renderer::Quad {
-                bounds: Rectangle::new(Point::new(origin.x + thumb.x, origin.y + thumb.y), thumb.size()),
-                border: Border {
-                    radius: (thumb.height / 2.0).into(),
-                    ..Border::default()
-                },
+                bounds: thumb,
+                border: round(thumb.height),
                 ..renderer::Quad::default()
             },
             faded(mix(look.outline, look.on_primary, shade)),

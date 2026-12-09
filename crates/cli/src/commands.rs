@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use tau_config::{Layout, Paths, Settings};
+use tau_config::{Form, Layout, Paths, Settings};
 use tau_ipc::{
     CanvasCall, Client, DaemonCall, DaemonEvent, Endpoint, Error as IpcError, Part, ShellCall, ShellEvent,
 };
@@ -46,6 +46,21 @@ pub fn theme_set(paths: &Paths, id: &str, out: &mut impl Write) -> Result {
     tell_daemon(DaemonCall::SetTheme(id.to_string()))?;
     tell_shell(ShellCall::Reload, true)?;
     writeln!(out, "theme {id}, {} files written", written.len()).map_err(text)
+}
+
+pub fn form_show(paths: &Paths, out: &mut impl Write) -> Result {
+    let settings = Settings::load(&paths.settings()).map_err(text)?;
+    writeln!(out, "{}", settings.form.name()).map_err(text)
+}
+
+pub fn form_set(paths: &Paths, name: &str, out: &mut impl Write) -> Result {
+    let form = Form::from_name(name).ok_or_else(|| {
+        let all: Vec<&str> = Form::ALL.iter().map(|form| form.name()).collect();
+        format!("no form \"{name}\", there is {}", all.join(", "))
+    })?;
+    Settings::set(&paths.settings(), "form", form.name()).map_err(text)?;
+    tell_shell(ShellCall::Reload, true)?;
+    writeln!(out, "form {}", form.name()).map_err(text)
 }
 
 pub fn layout_show(paths: &Paths, out: &mut impl Write) -> Result {

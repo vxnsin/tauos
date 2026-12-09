@@ -5,7 +5,7 @@ use iced::{Alignment, Border, Color, Fill, FillPortion, Length};
 use tau_ui::widget::{
     action, app_tile, card, choice, choice_row, field, heading, hint, icon, labeled, mark, switch, tag, title,
 };
-use tau_ui::{Element, Look, font, icon as glyph, radius, space as gap, style};
+use tau_ui::{Element, Form, Look, font, icon as glyph, radius, space as gap, style};
 
 use super::places::{KEYBOARDS, LANGUAGES};
 use super::{App, Message, Page, Slot, missing};
@@ -93,14 +93,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         container(pill)
             .padding(iced::Padding::from([8, 12]).left(12.0 + 18.0 * (1.0 - coming)))
             .width(Fill)
-            .style(|look: &Look| container::Style {
-                background: Some(look.secondary_container.into()),
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
+            .style(style::container::current)
             .into()
     });
 
@@ -972,13 +965,16 @@ fn picked_mark<'a>(taken: bool) -> Element<'a, Message> {
     }
     container(space())
         .center(24)
-        .style(|look: &Look| container::Style {
-            border: Border {
-                color: look.dim,
-                width: 1.5,
-                radius: 999.0.into(),
+        .style(|look: &Look| match look.form {
+            Form::Soft => style::container::mark(look),
+            Form::Flat => container::Style {
+                border: Border {
+                    color: look.dim,
+                    width: 1.5,
+                    radius: 999.0.into(),
+                },
+                ..container::Style::default()
             },
-            ..container::Style::default()
         })
         .into()
 }

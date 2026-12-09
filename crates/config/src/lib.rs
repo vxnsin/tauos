@@ -5,5 +5,5 @@ mod settings;
 
 pub use paths::Paths;
 pub use settings::{
-    Batteries, BatteryBar, DeviceBattery, Error, Fonts, GameMode, Layout, Limits, Settings, Weather,
+    Batteries, BatteryBar, DeviceBattery, Error, Fonts, Form, GameMode, Layout, Limits, Settings, Weather,
 };

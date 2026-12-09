@@ -107,11 +107,33 @@ pub mod motion {
     pub const SPRING: [f32; 4] = [0.34, 1.5, 0.64, 1.0];
 }
 
+/// How surfaces are shaped, apart from their colors. Every theme comes in each form.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Form {
+    /// Neumorphism: one soft base color; cards and buttons rise out of it with a shadow,
+    /// fields and what is picked sink into it.
+    #[default]
+    Soft,
+    /// Plain fills, a step brighter for each layer.
+    Flat,
+}
+
+impl Form {
+    /// By the name the settings give it; anything else is the default.
+    pub fn named(name: &str) -> Form {
+        match name {
+            "flat" => Form::Flat,
+            _ => Form::Soft,
+        }
+    }
+}
+
 /// The colors a window draws with: one theme's tones, ready for iced.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     /// The theme's id, like `nebula`.
     pub id: String,
+    pub form: Form,
     /// Behind everything.
     pub page: Color,
     pub surface: Color,
@@ -166,6 +188,7 @@ impl Look {
         let t = &theme.tones;
         Look {
             id: theme.id.clone(),
+            form: Form::default(),
             page: color(t.page),
             surface: color(t.surface),
             container: color(t.container),
@@ -189,6 +212,24 @@ impl Look {
         }
     }
 
+    pub fn with_form(self, form: Form) -> Look {
+        Look { form, ..self }
+    }
+
+    /// What everything sits on. Soft surfaces need a base light enough for a shadow to
+    /// show beneath them.
+    pub fn ground(&self) -> Color {
+        match self.form {
+            Form::Soft => mix(self.container, self.high, 0.4),
+            Form::Flat => self.surface,
+        }
+    }
+
+    pub fn is_light(&self) -> bool {
+        let s = self.surface;
+        0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b > 0.5
+    }
+
     /// The default theme, compiled in. A window still has its colors when no theme file
     /// can be read.
     pub fn builtin() -> Look {
@@ -205,17 +246,15 @@ impl Base for Look {
 
     fn mode(&self) -> Mode {
         // by the surface, not by a flag: a theme is light when it looks light
-        let s = self.surface;
-        if 0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b > 0.5 {
-            Mode::Light
-        } else {
-            Mode::Dark
-        }
+        if self.is_light() { Mode::Light } else { Mode::Dark }
     }
 
     fn base(&self) -> Style {
         Style {
-            background_color: self.page,
+            background_color: match self.form {
+                Form::Soft => self.ground(),
+                Form::Flat => self.page,
+            },
             text_color: self.text,
         }
     }
@@ -246,7 +285,10 @@ mod tests {
         assert_eq!(look.id, "nebula");
         assert_eq!(look.primary, Color::from_rgb8(0xd0, 0xbc, 0xff));
         assert_eq!(look.mode(), Mode::Dark);
-        assert_eq!(look.base().background_color, look.page);
+        assert_eq!(look.form, Form::Soft);
+        assert_eq!(Base::base(&look).background_color, look.ground());
+        let flat = look.with_form(Form::Flat);
+        assert_eq!(Base::base(&flat).background_color, flat.page);
     }
 
     #[test]

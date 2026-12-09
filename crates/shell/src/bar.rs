@@ -74,8 +74,10 @@ pub fn look() -> Look {
     let Some(paths) = tau_config::Paths::from_env() else {
         return Look::builtin();
     };
-    tau_theme::Theme::find(&paths.theme_dirs(), &settings().theme)
+    let settings = settings();
+    tau_theme::Theme::find(&paths.theme_dirs(), &settings.theme)
         .map_or_else(|_| Look::builtin(), |theme| Look::of(&theme))
+        .with_form(tau_ui::Form::named(settings.form.name()))
 }
 
 /// The icon for a volume from 0 to 1.

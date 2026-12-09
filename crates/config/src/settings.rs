@@ -32,12 +32,39 @@ impl Layout {
     }
 }
 
+/// How surfaces are shaped, apart from the theme's colors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Form {
+    /// Neumorphism: cards and buttons rise out of one soft base, fields sink into it.
+    #[default]
+    Soft,
+    /// Plain fills, a step brighter for each layer.
+    Flat,
+}
+
+impl Form {
+    pub const ALL: [Form; 2] = [Form::Soft, Form::Flat];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Form::Soft => "soft",
+            Form::Flat => "flat",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Form> {
+        Form::ALL.into_iter().find(|form| form.name() == name)
+    }
+}
+
 /// Everything in `tau.toml`. A key the file leaves out has its default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     /// The id of a theme in a theme folder.
     pub theme: String,
+    pub form: Form,
     pub layout: Layout,
     /// Off makes every animation instant.
     pub animations: bool,
@@ -163,6 +190,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             theme: "nebula".to_string(),
+            form: Form::default(),
             layout: Layout::default(),
             animations: true,
             terminal: "alacritty".to_string(),

@@ -19,6 +19,8 @@ enum Command {
         #[command(subcommand)]
         action: Option<ThemeAction>,
     },
+    /// Show or change how surfaces are shaped: soft (neumorphism) or flat
+    Form { name: Option<String> },
     /// Show how windows are arranged. TauOS has only canvas
     Layout { name: Option<String> },
     /// Open and close parts of the shell
@@ -106,6 +108,8 @@ fn main() {
         Command::Theme {
             action: Some(ThemeAction::Set { id }),
         } => commands::theme_set(&paths, &id, &mut out),
+        Command::Form { name: None } => commands::form_show(&paths, &mut out),
+        Command::Form { name: Some(name) } => commands::form_set(&paths, &name, &mut out),
         Command::Layout { name: None } => commands::layout_show(&paths, &mut out),
         Command::Layout { name: Some(name) } => commands::layout_set(&paths, &name, &mut out),
         Command::Canvas { action } => commands::canvas(match action {

@@ -108,7 +108,8 @@ impl App {
         let look = paths
             .as_ref()
             .and_then(|paths| tau_theme::Theme::find(&paths.theme_dirs(), &settings.theme).ok())
-            .map_or_else(Look::builtin, |theme| Look::of(&theme));
+            .map_or_else(Look::builtin, |theme| Look::of(&theme))
+            .with_form(tau_ui::Form::named(settings.form.name()));
         App {
             look,
             path: paths.map(|paths| paths.settings()),
